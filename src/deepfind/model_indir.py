@@ -133,7 +133,6 @@ def indir(url, oet, yol, ilerleme=None, cancel=None, deneme=DENEME):
                 continue
             raise
     raise RuntimeError(f'indirme tamamlanamadi: {hata}')
-    return None
 
 
 def install_cuda(cancel=None, destination=None):

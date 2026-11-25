@@ -144,7 +144,7 @@ def refresh_backups(w):
             w._list_cache['backups']=rows
         w.yedek_model.clear()
         for b in rows:
-            item=QStandardItem(f'{os.path.basename(b["path"])}\n{b["boyut"]//1024} KB • Şifreli kasa')
+            item=QStandardItem(f'{os.path.basename(b["path"])}\n{b["boyut"]//1024} KB • {t("Şifreli kasa")}')
             item.setEditable(False); item.setData(b['path']); w.yedek_model.appendRow(item)
         w.yedek_panel.setCurrentIndex(0 if rows else 1)
     job(w,'backups',lambda _:backup.list_backups(directory),ready)
@@ -156,18 +156,18 @@ def refresh_history(w):
             w._list_cache['history']=rows
         w.gecmis_model.clear()
         import json as _json
-        for qid,q,f,p,t in rows:
+        for qid,q,f,p,_tip in rows:
             try:
                 v=_json.loads(f)
             except (ValueError,TypeError):
                 v=dict(x.split("=",1) for x in f.split(";") if "=" in x)
             parca=[]
-            if v.get("yil"): parca.append(f"yıl:{v['yil']}")
-            if v.get("tur") and v["tur"]!=t("tümü"): parca.append(f"tür:{v['tur']}")
-            if v.get("klasor"): parca.append(f"klasör:{v['klasor']}")
-            if v.get("etiket"): parca.append(f"etiket:{v['etiket']}")
-            ozet="  •  ".join(parca) or "Filtresiz arama"
+            if v.get("yil"): parca.append(f"{t('yıl:')}{v['yil']}")
+            if v.get("tur") and v["tur"]!=t("tümü"): parca.append(f"{t('tür:')}{v['tur']}")
+            if v.get("klasor"): parca.append(f"{t('klasör:')}{v['klasor']}")
+            if v.get("etiket"): parca.append(f"{t('etiket:')}{v['etiket']}")
+            ozet="  •  ".join(parca) or t("Filtresiz arama")
             item=QStandardItem(q+'\n'+ozet); item.setEditable(False); item.setData(qid); item.setData((q,f),Qt.UserRole+1); w.gecmis_model.appendRow(item)
-        w.gecmis_sayi.setText(f'{len(rows)} arama')
+        w.gecmis_sayi.setText(f'{len(rows)} {t("arama")}')
         w._gecmis_ayrinti()
     job(w,'history',history.list_all,ready)

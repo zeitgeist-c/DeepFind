@@ -190,7 +190,6 @@ def test_iptal_hedef_olusturmaz(tmp_path):
 
 
 def test_kullanici_alani_admin_gerektirmez(tmp_path, monkeypatch):
-    import os
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     from deepfind import model_indir
     from deepfind.engine import user_model_path

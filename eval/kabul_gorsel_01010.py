@@ -1,12 +1,11 @@
 """Guncel kabul gorselleri: sihirbaz + arama + ayarlar (acik/koyu). Offscreen, sentetik veri."""
 import os
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
-import sys, tempfile, time
+import sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QTimer
 from deepfind import theme, vault, migrate, schema, coordinator
 from deepfind.version import __version__
 
@@ -81,7 +80,6 @@ def main():
     pen.show()
     pen.arama_kutu.setText("Ankara vergi")
     pen._ara_simdi()
-    from PySide6.QtWidgets import QApplication as QA
     import time as _t
     deadline = _t.monotonic() + 60
     while getattr(pen, "_search_thread", None) is not None and _t.monotonic() < deadline:

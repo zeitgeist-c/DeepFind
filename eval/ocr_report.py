@@ -8,7 +8,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from deepfind import coordinator, extract, ocr, schema, vault  # noqa: E402
+from deepfind import coordinator, schema, vault  # noqa: E402
 from deepfind.migrate import ensure_v4, ensure_v6  # noqa: E402
 from deepfind.vocab import ensure_v5  # noqa: E402
 

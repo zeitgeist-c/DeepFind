@@ -1176,7 +1176,6 @@ def test_satirda_anlamsal_skor_ve_gizlenen_notu(pencere):
 
 def test_zayif_sadece_bos_durum_ve_sonrakiyle_acilir(pencere, monkeypatch):
     """Taban altı sorguda güçlü eşleşme yok denir, Sonraki sonuçlar zayıfları açar."""
-    from PySide6.QtCore import Qt
     from deepfind import rank
     pencere.show()
     pencere.arama_kutu.setText("Kuantum bilgisayar")

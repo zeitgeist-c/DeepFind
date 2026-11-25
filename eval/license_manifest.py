@@ -1,7 +1,6 @@
 """A8: kurulu dagitimdan ucuncu-taraf lisans manifesti uretir (LISANSLAR.md)."""
 import importlib.metadata as m
 import os
-import shutil
 import sys
 
 KOK = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))

@@ -6,7 +6,7 @@
 
 DeepFind, klasörlerinde duran belgeleri indeksler — PDF, XLSX/XLS, DOCX, TXT/CSV ve taranmış JPG/PNG/TIFF — ve onları anlamına göre bulur. Dosyalar hiç taşınmaz. İndeks makinenin içinde SQLCipher ile şifreli bir kasada durur ve belgelerin hakkında hiçbir şey dışarı gönderilmez.
 
-![DeepFind · Arama](./docs/screenshots/01-ara.png)
+![DeepFind · Arama](./docs/screenshots/01-search.png)
 
 ---
 
@@ -52,7 +52,7 @@ DeepFind, klasörlerinde duran belgeleri indeksler — PDF, XLSX/XLS, DOCX, TXT/
 
 ### 1. İlk kurulum
 
-![İlk kurulum](./docs/screenshots/00-ilk-kurulum.png)
+![İlk kurulum](./docs/screenshots/00-first-setup.png)
 
 Beş adım ve son adım ne olacağını birebir gösterir.
 
@@ -66,7 +66,7 @@ Beş adım ve son adım ne olacağını birebir gösterir.
 
 ### 2. Arama
 
-![Arama](./docs/screenshots/01-ara.png)
+![Arama](./docs/screenshots/01-search.png)
 
 Tek kutu ve aradığının tarifi.
 
@@ -81,7 +81,7 @@ Her sonuç en ilgili bölümü ve sayfayı gösterir; 300 sayfalık bir PDF'te k
 
 ### 3. Kaynaklar
 
-![Kaynaklar](./docs/screenshots/02-kaynaklar.png)
+![Kaynaklar](./docs/screenshots/02-sources.png)
 
 İndekslenecek klasörler.
 
@@ -94,7 +94,7 @@ Kaynak değiştirmek yeniden kurulum gerektirmez: sonraki tarama farkı alır.
 
 ### 4. Tarama
 
-![Tarama](./docs/screenshots/03-tarama.png)
+![Tarama](./docs/screenshots/03-scan.png)
 
 Neyin indekslendiği ve ne kadar ilerlediği.
 
@@ -108,13 +108,13 @@ Yüzdeden önce sayım gelir: uygulama kaynağı tamamen gezer, sonra ilerlemeyi
 
 ### 5. Geçmiş
 
-![Geçmiş](./docs/screenshots/04-gecmis.png)
+![Geçmiş](./docs/screenshots/04-history.png)
 
 Önceki aramalar, tek tıkla. Sekme sayıyı gösterir ve hiç arama yapılmamışsa bunu açıkça söyler.
 
 ### 6. Taranmış evraklar
 
-![Taranmış evraklar](./docs/screenshots/05-taranmis-evraklar.png)
+![Taranmış evraklar](./docs/screenshots/05-scanned-documents.png)
 
 İndekslenen her belge, yolu, durumu ve kaynak sağlığıyla.
 
@@ -129,7 +129,7 @@ Durum filtresi, sayfa boyutu, `Yenile`, `Kapsam` ve önceki/sonraki gezinme. Yal
 
 ### 7. Ayarlar
 
-![Ayarlar](./docs/screenshots/06-ayarlar.png)
+![Ayarlar](./docs/screenshots/06-settings.png)
 
 Dört grup.
 

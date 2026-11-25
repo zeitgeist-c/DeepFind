@@ -1,5 +1,5 @@
 """Reproducible synthetic latency/visual acceptance; never opens user vaults."""
-import json,os,platform,sqlite3,statistics,tempfile,time
+import json,os,platform,sqlite3,tempfile,time
 from pathlib import Path
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 from deepfind import schema,migrate,rank,vault,theme

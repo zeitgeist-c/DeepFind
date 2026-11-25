@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QDir, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFileSystemModel, QHBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFileSystemModel, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QPushButton, QTreeView,
                                QVBoxLayout, QWizard, QWizardPage, QFrame, QSplitter)
 from .theme import LANGUAGES, app_icon, install_language, resolve_language, t
@@ -99,7 +99,7 @@ class Sihirbaz(QWizard):
         self._rail = rail
         self.setSideWidget(rail)
 
-        g = _Sayfa("Belgeleriniz.\nTek bir arama.", t("Dağınık klasörlerden aradığınız belgeye.\nDeepFind’yı birkaç kısa adımda kullanıma hazırlayın."))
+        g = _Sayfa(t("Belgeleriniz.\nTek bir arama."), t("Dağınık klasörlerden aradığınız belgeye.\nDeepFind’yı birkaç kısa adımda kullanıma hazırlayın."))
         g.heading.setProperty("hero", True)
         self._dil_degisti = False
         self.dil_secici = QComboBox()

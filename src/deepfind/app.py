@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (QObject, QThread, QTimer, Signal, Slot, Qt, QAbstractNativeEventFilter,
+from PySide6.QtCore import (QObject, QThread, QTimer, Signal, Slot, Qt,
                             QTime, QSettings, QRect, QSize, QItemSelection, QItemSelectionModel)
 from PySide6.QtCore import QUrl
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -1129,6 +1129,12 @@ so it walks every page on the stack."""
 
     def eventFilter(self, _o, ev):
         from PySide6.QtCore import QEvent
+        try:
+            import shiboken6
+            if not shiboken6.isValid(_o):
+                return False
+        except Exception:
+            pass
         if ev.type() == QEvent.Resize and _o is getattr(self, "source_split", None):
             try:
                 QTimer.singleShot(0, self._source_layout)
@@ -2323,16 +2329,16 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         except Exception:
             rows = []
         for yol, kural, akt in rows:
-            item = QStandardItem(f"{os.path.basename(yol.rstrip('/\\')) or yol}\n{'Aramaya açık' if akt else 'Arama kapalı'}")
+            item = QStandardItem(f"{os.path.basename(yol.rstrip('/\\')) or yol}\n{t('Aramaya açık') if akt else t('Arama kapalı')}")
             item.setEditable(False)
             item.setData(yol)
             item.setToolTip(yol)
             item.setData(bool(akt), Qt.UserRole + 2)
             self.kok_model.appendRow(item)
         if hasattr(self, "tarama_root_count"):
-            self.tarama_root_count.setText(f"{len(self._kokler())} kaynak klasörü")
+            self.tarama_root_count.setText(f"{len(self._kokler())} {t('kaynak klasörü')}")
         self.kok_panel.setCurrentIndex(0 if self.kok_model.rowCount() else 1)
-        self.kaynak_sayi.setText(f"{len(rows)} klasör")
+        self.kaynak_sayi.setText(f"{len(rows)} {t('klasör')}")
         self.kaynak_sayi.setVisible(bool(rows))
         row = next((i for i in range(self.kok_model.rowCount()) if self.kok_model.item(i).data() == selected), 0)
         self.kok_liste.setCurrentIndex(self.kok_model.index(row, 0))
@@ -3213,11 +3219,11 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         k.setSpacing(14)
         bas = QHBoxLayout()
         bas.setSpacing(9)
-        bas.addWidget(bolum("Aramalar"))
+        bas.addWidget(bolum(t("Aramalar")))
         self.gecmis_sayi = sayac("")
         bas.addWidget(self.gecmis_sayi)
         bas.addStretch(1)
-        self.gecmis_temizle_ust = QPushButton("Temizle")
+        self.gecmis_temizle_ust = QPushButton(t("Temizle"))
         self.gecmis_temizle_ust.setToolTip(t("Tümünü temizle"))
         self.gecmis_temizle_ust.setProperty("kucuk", True)
         self.gecmis_temizle_ust.clicked.connect(self._gecmis_temizle)

@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from deepfind import migrate, schema, vault  # noqa: E402
+from deepfind import schema, vault  # noqa: E402
 from deepfind.migrate import ensure_v5  # noqa: E402
 from deepfind.migrate import ensure_v7  # noqa: E402
 

@@ -1,15 +1,15 @@
-"""Lean English docs screenshots for DeepFind (offscreen). Writes docs/screenshots/00-06."""
+"""Lean English docs screenshots for DeepFind (offscreen). Writes docs/screenshots/00-*.png to 06-*.png."""
 import os
 import sys
 import time
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
 
-from deepfind import coordinator, migrate, schema, theme, vault, identity  # noqa: E402
+from deepfind import coordinator, schema, theme, vault, identity  # noqa: E402
 from deepfind.migrate import ensure_v7, ensure_v5  # noqa: E402
 from deepfind.version import __version__  # noqa: E402
 
@@ -31,8 +31,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     arch = os.path.join(base, "archive")
     os.makedirs(arch, exist_ok=True)
-    pdf(os.path.join(arch, "Ankara tax report 2024.pdf"), "Ankara Ayse Yilmaz 2024 tax report text")
-    pdf(os.path.join(arch, "Istanbul invoice 2023.pdf"), "Istanbul Mehmet Demir 2023 invoice amount")
+    pdf(os.path.join(arch, "Ankara tax report 2024.pdf"), "Ankara 2024 tax report sample text")
+    pdf(os.path.join(arch, "Istanbul invoice 2023.pdf"), "Istanbul 2023 invoice sample text")
     time.sleep(4)  # stability window: files younger than 2 s stay pending
     db = os.path.join(base, "vault.db")
     con = vault.open_vault(db, PW)
@@ -63,7 +63,7 @@ def main():
         wiz.resize(1000, 620)
         wiz.show()
         app.processEvents()
-        wiz.grab().save(os.path.join(out, "00-ilk-kurulum.png"))
+        wiz.grab().save(os.path.join(out, "00-first-setup.png"))
         print("saved 00", flush=True)
         wiz.close()
         app.processEvents()
@@ -75,8 +75,8 @@ def main():
     win.show()
     app.processEvents()
 
-    shots = [("01-ara", 0), ("02-kaynaklar", 1), ("03-tarama", 2),
-             ("04-gecmis", 3), ("05-taranmis-evraklar", 4), ("06-ayarlar", 5)]
+    shots = [("01-search", 0), ("02-sources", 1), ("03-scan", 2),
+             ("04-history", 3), ("05-scanned-documents", 4), ("06-settings", 5)]
     win.nav.setCurrentRow(0)
     win.arama_kutu.setText("Ankara tax")
     win._ara_simdi()

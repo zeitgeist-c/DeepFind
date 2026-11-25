@@ -6,7 +6,7 @@
 
 DeepFind indexes the documents already sitting in your folders — PDF, XLSX/XLS, DOCX, TXT/CSV and scanned JPG/PNG/TIFF — and finds them by meaning. The files never move. The index lives in a SQLCipher-encrypted vault on your machine, and nothing about your documents is sent anywhere.
 
-![DeepFind · Search](./docs/screenshots/01-ara.png)
+![DeepFind · Search](./docs/screenshots/01-search.png)
 
 ---
 
@@ -41,6 +41,8 @@ DeepFind indexes the documents already sitting in your folders — PDF, XLSX/XLS
 | **Encrypted vault** | SQLCipher database plus a password and a recovery key |
 | **Local models** | text model, Vulkan/CPU engines and OCR ship with the installer — no internet, API key, Ollama or Python needed |
 | **Optional GPU** | CUDA component downloaded on demand (~663 MB, pinned version and SHA-256); Vulkan and CPU are in the main package |
+| **Automatic embedding tuning** | starts at the normal batch setting and grows it gradually when the queue is deep enough and resources allow; failed trials never consume the normal quota — throughput is measured from actually written chunks per second |
+| **Honest progress** | one shared progress bar with percentage text across model download, updates, OCR, setup and scan; stages with no measurable total show elapsed time and state, never a fabricated percentage |
 | **Source management** | add folders, exclude paths, live-watch for changes |
 | **Preview** | PDF preview and thumbnails inside the app |
 | **Filters** | folder, type, year and tags on top of semantic ranking |
@@ -52,7 +54,7 @@ DeepFind indexes the documents already sitting in your folders — PDF, XLSX/XLS
 
 ### 1. First setup
 
-![First setup](./docs/screenshots/00-ilk-kurulum.png)
+![First setup](./docs/screenshots/00-first-setup.png)
 
 Five steps, and the last one shows exactly what will happen.
 
@@ -66,7 +68,7 @@ Five steps, and the last one shows exactly what will happen.
 
 ### 2. Search
 
-![Search](./docs/screenshots/01-ara.png)
+![Search](./docs/screenshots/01-search.png)
 
 One box and a description of what you are looking for.
 
@@ -81,7 +83,7 @@ Every result shows the most relevant section and page, so you land on the paragr
 
 ### 3. Sources
 
-![Sources](./docs/screenshots/02-kaynaklar.png)
+![Sources](./docs/screenshots/02-sources.png)
 
 The folders that get indexed.
 
@@ -94,7 +96,7 @@ Changing sources does not require a rebuild: the next scan picks up the differen
 
 ### 4. Scan
 
-![Scan](./docs/screenshots/03-tarama.png)
+![Scan](./docs/screenshots/03-scan.png)
 
 What is being indexed and how far along it is.
 
@@ -104,17 +106,17 @@ What is being indexed and how far along it is.
 - **Controls** — `Start scan`, `Pause`, `Cancel`, `Open scan details`.
 - **Recent scans** — per run: time, root, result, how many documents were processed, found, still pending and failed.
 
-Counting happens before percentage: the app walks the source completely, then reports progress against that total. If a folder is unreachable, the inventory is marked incomplete instead of pretending the scan covered everything. Stages that cannot be measured — verification, column removal, disk records — show elapsed time and a state, never a fabricated percentage.
+Counting happens before percentage: the app walks the source completely, then reports progress against that total. If a folder is unreachable, the inventory is marked incomplete instead of pretending the scan covered everything. Stages that cannot be measured — verification, column removal, disk records — show elapsed time and a state, never a fabricated percentage. The GPU memory probe runs in the background from the same executable, cached for 120 seconds, so it never blocks the scan; when the result is uncertain the app keeps the normal setting.
 
 ### 5. History
 
-![History](./docs/screenshots/04-gecmis.png)
+![History](./docs/screenshots/04-history.png)
 
 Previous searches, one click away. The tab shows the count and an explicit empty state when nothing has been searched yet.
 
 ### 6. Scanned documents
 
-![Scanned documents](./docs/screenshots/05-taranmis-evraklar.png)
+![Scanned documents](./docs/screenshots/05-scanned-documents.png)
 
 Every indexed document with its path, state and source health.
 
@@ -129,7 +131,7 @@ Filters by state, page size, `Refresh`, `Coverage`, and previous/next navigation
 
 ### 7. Settings
 
-![Settings](./docs/screenshots/06-ayarlar.png)
+![Settings](./docs/screenshots/06-settings.png)
 
 Four groups.
 
@@ -175,7 +177,7 @@ There is exactly one search path: semantic search. The text model produces a 256
 - Folder, type, year and tag filters narrow the ranking without replacing it.
 - Similarity is not a guarantee of relevance — the top result can be wrong.
 
-The model runs in a single shared local subprocess. Communication is over `127.0.0.1` only, with a temporary access key; document content is never sent to an external service. Long texts are split with overlap at token boundaries. The model process is closed on lock or exit, and Windows process ownership closes it after a crash too.
+The model runs in a single shared local subprocess. Communication is over `127.0.0.1` only, with a temporary access key; document content is never sent to an external service. Long texts are split with overlap at token boundaries. The embedding batch size starts at the normal setting and is raised gradually only while the queue stays deep and resources allow; failed trials cost nothing and throughput is measured from actually written chunks per second. The model process is closed on lock or exit, and Windows process ownership closes it after a crash too.
 
 Old ONNX vectors are never mixed with the new model's vectors. Gaps from an older vault are filled during the next scan. If the model is not ready, the app says so plainly — there is no silent fallback to word search.
 
@@ -212,7 +214,7 @@ $env:PYTHONPATH = 'src'
 
 `packaging/fetch_engine.py` downloads the official model and engine versions into the project's `build/embedding` area and verifies their digests. BF16 is for developer comparison only; Q8_0 ships.
 
-The version has a single source: `src/deepfind/version.py`. Patch releases go `0.10.1 → 0.10.2 → 0.10.3`.
+The version has a single source: `src/deepfind/version.py` (currently `0.10.16`).
 
 Do not pass a real vault password on the command line.
 

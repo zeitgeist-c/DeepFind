@@ -222,7 +222,7 @@ def run(report_path):
             assert pen.con.execute('SELECT count(*) FROM embeddings WHERE model_ver=? AND dim=?', (MODEL_VER,DIM)).fetchone()[0] > 0
             assert not pen.con.execute("SELECT 1 FROM sqlite_master WHERE name IN ('docs_fts','vocabulary')").fetchone()
             checkpoint('archive-file-list-image-ocr')
-            from .app import EKRAN_ADLARI, EKRAN_ANAHTARLARI
+            from .app import EKRAN_ANAHTARLARI
             pen.nav.setCurrentRow(EKRAN_ANAHTARLARI.index("dosyalar"))
             deadline=time.monotonic()+30
             while pen._jobs:

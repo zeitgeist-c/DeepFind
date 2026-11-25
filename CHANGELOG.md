@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.10.16
+- Automatic embedding batch tuning: starts at the normal setting and grows it gradually while the queue stays deep and resources allow; failed trials never consume the normal quota, throughput is measured from actually written chunks per second.
+- GPU memory probe no longer blocks: queried from the same executable in the background with a 120-second cache; falls back to the normal setting when uncertain.
+- Shared progress bar with percentage text across model download, updates, OCR, setup and scan; indeterminate animation where no total exists.
+
+## 0.10.15
+- Semantic search quality and result paging fixes.
+
+## 0.10.13
+- Model download and partial-scan fixes.
+
+## 0.10.12
+- In-app update reliability release.
+
+## 0.10.11
+- Password migration, theme button, type filter, CLI output.

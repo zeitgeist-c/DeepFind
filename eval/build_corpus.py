@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import random
 import shutil
 
 SEHIR = ["Ankara", "İstanbul", "İzmir"]
@@ -32,7 +31,6 @@ def _pdf(path, lines):
 
 def build(root: str, seed: int = 7) -> list:
     """Donus: [(dosya_adi, beklenen_sorgular...)] degil; sorgu listesi ayri uretilir."""
-    rng = random.Random(seed)
     if os.path.exists(root):
         shutil.rmtree(root)
     idx = 0
@@ -106,7 +104,6 @@ def queries() -> list:
     q.append(("1999", None, "no-result"))
     q.append(("", None, "bos"))
     # uretilmis kombinasyonlar
-    rng = random.Random(11)
     combos = [("Ankara", "Ayşe", "2021"), ("İzmir", "Fatma", "2022"),
               ("İstanbul", "Elif", "2024"), ("Ankara", "Mustafa", "2023"),
               ("İzmir", "Hasan", "2021"), ("İstanbul", "Zeynep", "2022")]

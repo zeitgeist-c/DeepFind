@@ -799,7 +799,6 @@ def test_gpu_bilgi_sorgu_hatasinda_bilinmiyor():
     assert bilgi.get("vram_bilinmiyor") is True
     assert tune.probe_engeli("cuda", bilgi, 50) == "VRAM_BILINMIYOR"
     # CPU'da VRAM kapisi aranmaz.
-    cpu = _t.SimpleNamespace(backend="cpu")
     assert tune.probe_engeli("cpu", {"bos_oran": 0.5, "bos_mb": 4096}, 50) is None
 
 

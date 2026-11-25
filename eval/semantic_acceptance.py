@@ -1,7 +1,6 @@
 """Offline acceptance of vector-only retrieval using the actual shipped model."""
 from pathlib import Path
 import sys,json,time,sqlite3
-import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'src'))
 from deepfind import engine,embed,rank,migrate,index
 from deepfind.extract import ExtractResult,Segment

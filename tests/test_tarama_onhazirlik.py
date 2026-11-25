@@ -152,7 +152,6 @@ def _dugme(uygulama, metin):
 
 
 def test_indirme_dugme_akisinda_iptal_yeniden_dene_kapat(monkeypatch):
-    import threading
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QCheckBox
     uygulama, blok, cagrilar = _sahte_indirme_duzenegi(monkeypatch)

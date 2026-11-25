@@ -106,14 +106,5 @@ def _extract_runtime(archive, out):
     return _write_staged(dict(_iter_runtime(archive)), out)
 
 
-    (ASSETS / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
-    for name, url in {
-        'llama-LICENSE.txt': f'https://raw.githubusercontent.com/ggml-org/llama.cpp/{TAG}/LICENSE',
-        'model-LICENSE.txt': 'https://www.apache.org/licenses/LICENSE-2.0.txt',
-    }.items():
-        (ASSETS / name).write_bytes(urllib.request.urlopen(url, timeout=30).read())
-    print('verified assets ready', flush=True)
-
-
 if __name__ == '__main__':
     main()

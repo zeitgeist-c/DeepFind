@@ -39,7 +39,6 @@ def is_encrypted(path: str) -> bool:
             con.close()
     except Exception:
         return True
-    return True
 
 
 def open_vault(path: str, password: str | None = None) -> sqlite3.Connection:
