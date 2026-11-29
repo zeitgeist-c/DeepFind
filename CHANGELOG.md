@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.17
+- English presentation refresh: rewritten README, English screenshots, issue/PR templates and missing UI translation entries so English builds show translated labels for search history, filters and source counts.
+- Source panel no longer touches deleted Qt objects during resize (shiboken validity guard), closing a rare crash path.
+
 ## 0.10.16
 - Automatic embedding batch tuning: starts at the normal setting and grows it gradually while the queue stays deep and resources allow; failed trials never consume the normal quota, throughput is measured from actually written chunks per second.
 - GPU memory probe no longer blocks: queried from the same executable in the background with a 120-second cache; falls back to the normal setting when uncertain.
