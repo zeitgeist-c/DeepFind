@@ -33,7 +33,7 @@ def main():
                                  timeout=300, creationflags=subprocess.CREATE_NO_WINDOW)
         smoke = json.loads(report.read_text(encoding="utf-8"))
         assert process.returncode == 0 and smoke["ok"], smoke
-        assert "actual-first-run-to-main-and-scan" in smoke["checks"]
+        assert "actual-first-run-to-main-no-auto-scan-manual-scan" in smoke["checks"]
         assert "vektor-model-durumu" in smoke["checks"]
         result = dict(smoke, package=str(archive), size=archive.stat().st_size,
                       sha256=hashlib.sha256(archive.read_bytes()).hexdigest(), zip_crc=True)
