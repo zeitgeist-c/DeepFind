@@ -11,7 +11,7 @@ from PySide6.QtCore import QDir, Qt
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFileSystemModel, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QPushButton, QTreeView,
                                QVBoxLayout, QWizard, QWizardPage, QFrame, QSplitter)
-from .theme import LANGUAGES, app_icon, install_language, resolve_language, t
+from .theme import LANGUAGES, app_icon, install_language, pal, resolve_language, symbol_icon, t
 from .ui import brand, bolme, card, label
 from .ui import CardDelegate
 from PySide6.QtGui import QStandardItem, QStandardItemModel
@@ -24,12 +24,17 @@ class _Sayfa(QWizardPage):
         self.setObjectName("setupPage")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.kutu = QVBoxLayout(self)
-        self.kutu.setSpacing(16)
-        self.kutu.setContentsMargins(30, 28, 30, 28)
-        self.kutu.addWidget(label(t("İLK KURULUM"), "eyebrow"))
+        self.kutu.setSpacing(14)
+        self.kutu.setContentsMargins(34, 30, 34, 28)
+        ust = QVBoxLayout()
+        ust.setContentsMargins(0, 0, 0, 4)
+        ust.setSpacing(6)
+        ust.addWidget(label(t("İLK KURULUM"), "eyebrow"))
         self.heading = label(baslik, "baslik")
-        self.kutu.addWidget(self.heading)
-        self.kutu.addWidget(label(alt, "ikincil"))
+        ust.addWidget(self.heading)
+        if alt:
+            ust.addWidget(label(alt, "ikincil"))
+        self.kutu.addLayout(ust)
 
 
 class Sihirbaz(QWizard):
@@ -43,8 +48,8 @@ class Sihirbaz(QWizard):
         self.setWindowTitle(t("DeepFind — İlk kurulum"))
         self.setWindowIcon(app_icon())
         self.setWizardStyle(QWizard.ClassicStyle)
-        self.setMinimumSize(980, 640)
-        self.resize(1060, 690)
+        self.setMinimumSize(1000, 660)
+        self.resize(1080, 720)
         self.setOption(QWizard.NoBackButtonOnStartPage)
         self.setButtonLayout([QWizard.CancelButton, QWizard.CustomButton1, QWizard.Stretch, QWizard.BackButton,
                               QWizard.NextButton, QWizard.FinishButton])
@@ -77,12 +82,12 @@ class Sihirbaz(QWizard):
         self.secim["tema"] = self.tema.currentData()
         rail = QFrame()
         rail.setObjectName("rail")
-        rail.setFixedWidth(258)
+        rail.setFixedWidth(264)
         rail_layout = QVBoxLayout(rail)
-        rail_layout.setContentsMargins(24, 26, 24, 26)
-        rail_layout.setSpacing(2)
-        brand(rail_layout, size=32)
-        rail_layout.addSpacing(18)
+        rail_layout.setContentsMargins(24, 28, 24, 26)
+        rail_layout.setSpacing(4)
+        brand(rail_layout, size=34)
+        rail_layout.addSpacing(22)
         rail_layout.addWidget(label(t("İlk kurulum"), "eyebrow"))
         rail_layout.addSpacing(6)
         self.steps = []
@@ -112,29 +117,50 @@ class Sihirbaz(QWizard):
         self.dil_secici.setMinimumWidth(_genislik + 64)
         self.dil_secici.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.dil_secici.view().setMinimumWidth(self.dil_secici.minimumWidth())
-        # Kapali kutuda alt/ust kirpma olmasin (QSS 7px padding + cerceve payi).
-        self.dil_secici.setMinimumHeight(_metin.height() + 18)
+        # Kapali kutuda alt/ust kirpma olmasin (QSS padding + cerceve payi).
+        self.dil_secici.setMinimumHeight(_metin.height() + 20)
         self.dil_secici.setAccessibleName(t("Arayüz dili"))
         _kayitli = resolve_language(QSettings(identity.APP_IDENTITY, "Appearance").value("language", "en"))
         self.dil_secici.setCurrentIndex(max(0, self.dil_secici.findData(_kayitli)))
         self.dil_secici.currentIndexChanged.connect(self._dil_degistir)
-        dil_satiri, dil_icerik = card()
-        dil_icerik.addWidget(label(t("Arayüz dili"), "subheading"))
-        dil_icerik.addWidget(self.dil_secici)
+        dil_satiri = QFrame()
+        dil_satiri.setObjectName("subCard")
+        dil_duzen = QHBoxLayout(dil_satiri)
+        dil_duzen.setContentsMargins(18, 14, 18, 14)
+        dil_duzen.setSpacing(16)
+        dil_duzen.addWidget(label(t("Arayüz dili"), "subheading"), 1)
+        dil_duzen.addWidget(self.dil_secici, 0, Qt.AlignRight | Qt.AlignVCenter)
         g.kutu.addWidget(dil_satiri)
-        for title, text in [
-            (t("Adıyla ya da içeriğiyle bulun"), t("Bir dosya adı, birkaç kelime veya bir yıl yazmanız yeterli.")),
-            (t("Klasörler sizden, düzen DeepFind’dan"), t("Bilgisayarınızdaki ve ağdaki belge klasörlerini seçin.")),
-            (t("Size özel bir çalışma alanı"), t("Arama bilgileriniz bu bilgisayarda saklanır; giriş şifresi yoktur."))]:
-            panel, content = card()
-            content.addWidget(label(title, "subheading"))
-            content.addWidget(label(text, "ikincil"))
+
+        self._ozellik_ikonlari = []
+        for kind, title, text in [
+            ("search", t("Adıyla ya da içeriğiyle bulun"), t("Bir dosya adı, birkaç kelime veya bir yıl yazmanız yeterli.")),
+            ("folder", t("Klasörler sizden, düzen DeepFind’dan"), t("Bilgisayarınızdaki ve ağdaki belge klasörlerini seçin.")),
+            ("lock", t("Size özel bir çalışma alanı"), t("Arama bilgileriniz bu bilgisayarda saklanır; giriş şifresi yoktur."))]:
+            panel = QFrame()
+            panel.setObjectName("subCard")
+            satir = QHBoxLayout(panel)
+            satir.setContentsMargins(18, 14, 18, 14)
+            satir.setSpacing(14)
+            ikon_lbl = QLabel()
+            ikon_lbl.setFixedSize(36, 36)
+            ikon_lbl.setAlignment(Qt.AlignCenter)
+            self._ozellik_ikonlari.append((ikon_lbl, kind))
+            satir.addWidget(ikon_lbl, 0, Qt.AlignTop)
+            metin_kutu = QVBoxLayout()
+            metin_kutu.setContentsMargins(0, 0, 0, 0)
+            metin_kutu.setSpacing(3)
+            metin_kutu.addWidget(label(title, "subheading"))
+            metin_kutu.addWidget(label(text, "ikincil"))
+            satir.addLayout(metin_kutu, 1)
             g.kutu.addWidget(panel)
+        self._ozellik_ikonlarini_yenile()
         g.kutu.addStretch()
         self.addPage(g)
 
         k = _Sayfa(t("Aranacak klasörleri seçin"), t("Aşağıdan bir klasör seçip Ekle’ye basın veya klasör yolunu yazın."))
         ust = QHBoxLayout()
+        ust.setSpacing(10)
         self.unc = QLineEdit()
         self.unc.setPlaceholderText(t("Klasör yolu • ör. C:\\Belgeler veya \\\\NAS\\Belgeler"))
         self.unc.setAccessibleName(t("Eklenecek klasörün yolu"))
@@ -146,9 +172,12 @@ class Sihirbaz(QWizard):
         ust.addWidget(self.ekle)
         k.kutu.addLayout(ust)
         actions = QHBoxLayout()
+        actions.setSpacing(8)
         browse = QPushButton(t("Klasör seç…"))
+        browse.setProperty("kucuk", True)
         browse.clicked.connect(self._gozat)
         self.yenile = QPushButton(t("Yenile"))
+        self.yenile.setProperty("kucuk", True)
         self.yenile.clicked.connect(self._yenile)
         actions.addWidget(browse)
         actions.addWidget(self.yenile)
@@ -161,7 +190,7 @@ class Sihirbaz(QWizard):
         self.agac.setModel(self.model)
         self.agac.setHeaderHidden(True)
         self.agac.setAccessibleName(t("Bilgisayarınızdaki klasörler"))
-        self.agac.setMinimumHeight(100)
+        self.agac.setMinimumHeight(120)
         self.agac.setColumnHidden(1, True)
         self.agac.setColumnHidden(2, True)
         self.agac.setColumnHidden(3, True)
@@ -175,6 +204,7 @@ class Sihirbaz(QWizard):
         self.kok_liste.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.kok_liste.setAccessibleName(t("Aramaya eklenen klasörler"))
         columns = QSplitter(Qt.Horizontal)
+        columns.setHandleWidth(10)
         available, available_layout = card()
         available_layout.addWidget(label(t("Bilgisayar ve ağ"), "subheading"))
         available_layout.addWidget(self.agac, 1)
@@ -182,25 +212,31 @@ class Sihirbaz(QWizard):
         self.kok_baslik = QLabel(t("Eklenen klasörler • {count}", count=0))
         self.kok_baslik.setProperty("subheading", True)
         remove = QPushButton(t("Seçilenleri kaldır"))
+        remove.setProperty("kucuk", True)
         remove.clicked.connect(self._kaldir)
         selected.addWidget(self.kok_baslik)
         selected.addWidget(label(t("Yalnız bu klasörlerde arama yapılır."), "ikincil"))
         selected.addWidget(self.kok_liste, 1)
-        select_all = QPushButton(t("Tümünü seç"))
-        select_all.clicked.connect(self.kok_liste.selectAll)
-        selected.addWidget(select_all)
         removal = QHBoxLayout()
+        removal.setSpacing(6)
+        select_all = QPushButton(t("Tümünü seç"))
+        select_all.setProperty("kucuk", True)
+        select_all.clicked.connect(self.kok_liste.selectAll)
+        removal.addWidget(select_all)
         removal.addWidget(remove)
         clear = QPushButton(t("Tümünü kaldır"))
+        clear.setProperty("kucuk", True)
+        clear.setProperty("tehlike", True)
         clear.clicked.connect(self._tumunu_kaldir)
         removal.addWidget(clear)
         selected.addLayout(removal)
         columns.addWidget(available)
         columns.addWidget(selected_panel)
         columns.setChildrenCollapsible(False)
-        columns.setSizes([360, 320])
+        columns.setSizes([380, 340])
         k.kutu.addWidget(columns, 1)
         self.kaynak_mesaj = QLabel(t("Henüz klasör eklenmedi."))
+        self.kaynak_mesaj.setProperty("ikincil", True)
         self.kaynak_mesaj.setWordWrap(True)
         k.kutu.addWidget(self.kaynak_mesaj)
         self.addPage(k)
@@ -208,6 +244,7 @@ class Sihirbaz(QWizard):
         m = _Sayfa(t("Çalışma motoru"),
                    t("Anlamsal arama bu bilgisayarda çalışır. Önerilen seçenek en hızlı olanı dener, olmazsa güvenli biçimde işlemciye döner."))
         motor_panel, motor_kutu = card()
+        motor_kutu.setSpacing(10)
         motor_kutu.addWidget(label(t("Nasıl çalışsın?"), "subheading"))
         from PySide6.QtWidgets import QButtonGroup, QRadioButton
         from . import engine
@@ -234,13 +271,20 @@ class Sihirbaz(QWizard):
                 secenek.setToolTip(t("CUDA motoru bu kurulumda bulunamadı; kurulumu onarın."))
             self.motor_grup.addButton(secenek)
             self.motor_dugme[anahtar] = secenek
-            motor_kutu.addWidget(secenek)
+            blok = QVBoxLayout()
+            blok.setContentsMargins(0, 2, 0, 2)
+            blok.setSpacing(2)
+            blok.addWidget(secenek)
             ipucu = label(aciklama, "ikincil")
             ipucu.setWordWrap(True)
-            motor_kutu.addWidget(ipucu)
+            ipucu.setContentsMargins(27, 0, 0, 0)
+            blok.addWidget(ipucu)
+            motor_kutu.addLayout(blok)
+        motor_kutu.addWidget(bolme())
         motor_kutu.addWidget(label(t("Seçiminizi sonradan Ayarlar bölümünden değiştirebilirsiniz."), "ikincil"))
         m.kutu.addWidget(motor_panel)
         self.motor_durum = QLabel("")
+        self.motor_durum.setProperty("ikincil", True)
         self.motor_durum.setWordWrap(True)
         m.kutu.addWidget(self.motor_durum)
         m.kutu.addStretch()
@@ -254,7 +298,9 @@ class Sihirbaz(QWizard):
         self.ozet = QLabel("")
         self.ozet.setWordWrap(True)
         summary_panel, summary_layout = card()
+        summary_layout.setSpacing(12)
         summary_layout.addWidget(label(t("Çalışma alanınız"), "subheading"))
+        summary_layout.addWidget(bolme())
         summary_layout.addWidget(self.ozet)
         o.kutu.addWidget(summary_panel)
         o.kutu.addWidget(label(t("Belgeleriniz taşınmaz veya değiştirilmez. Tarama sürerken uygulamayı kullanabilirsiniz."), "ikincil"))
@@ -262,6 +308,14 @@ class Sihirbaz(QWizard):
         self.addPage(o)
         self.currentIdChanged.connect(self._sayfa)
         self._sayfa(0)
+
+    def _ozellik_ikonlarini_yenile(self):
+        p = pal()
+        for ikon_lbl, kind in getattr(self, "_ozellik_ikonlari", []):
+            ikon_lbl.setPixmap(symbol_icon(kind, p["marka"]).pixmap(18, 18))
+            ikon_lbl.setStyleSheet(
+                f"QLabel {{ background: {p['marka_tint']}; border: 1px solid {p['marka_sinir']};"
+                f" border-radius: 9px; }}")
 
     def _unc_ekle(self):
         yol = self.unc.text().strip()
@@ -320,6 +374,7 @@ class Sihirbaz(QWizard):
         self.secim["tema"] = self.tema.currentData()
         self._tema_etiket()
         theme.apply(QApplication.instance(), self.tema.currentData())
+        self._ozellik_ikonlarini_yenile()
 
     def _dil_degistir(self):
         from PySide6.QtCore import QSettings

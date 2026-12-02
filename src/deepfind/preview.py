@@ -16,7 +16,7 @@ import time
 
 from PySide6.QtCore import Qt, QEvent, QSize, QThread, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QProgressBar, QPushButton,
                                QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
                                QTextBrowser, QVBoxLayout, QWidget)
@@ -81,17 +81,21 @@ class Onizleme(QWidget):
         self._ray_pixmaps = {}
         self._son_fit_kutusu = None
         k = QVBoxLayout(self)
-        k.setContentsMargins(18, 18, 18, 16)
-        k.setSpacing(9)
-        k.addWidget(label(t("Belge ön izlemesi"), "eyebrow"))
+        k.setContentsMargins(20, 18, 20, 16)
+        k.setSpacing(10)
+        ust_baslik = QVBoxLayout()
+        ust_baslik.setContentsMargins(0, 0, 0, 0)
+        ust_baslik.setSpacing(3)
+        ust_baslik.addWidget(label(t("Belge ön izlemesi"), "eyebrow"))
         self.baslik = QLabel(t("Belge seçilmedi"))
         self.baslik.setProperty("subheading", True)
         self.baslik.setWordWrap(True)
-        k.addWidget(self.baslik)
+        ust_baslik.addWidget(self.baslik)
         self.bilgi = QLabel(t("Sonuçlardan bir belge seçerek içeriğini burada inceleyin."))
         self.bilgi.setProperty("ikincil", True)
         self.bilgi.setWordWrap(True)
-        k.addWidget(self.bilgi)
+        ust_baslik.addWidget(self.bilgi)
+        k.addLayout(ust_baslik)
         self.uyari = QLabel("")
         self.uyari.setProperty("uyari", True)
         self.uyari.setWordWrap(True)
@@ -103,6 +107,7 @@ class Onizleme(QWidget):
         yukleme_duzeni.setContentsMargins(0, 10, 0, 10)
         yukleme_duzeni.setSpacing(8)
         self.yukleme_yazisi = QLabel(t("PDF açılıyor…"))
+        self.yukleme_yazisi.setProperty("ikincil", True)
         self.yukleme_yazisi.setAccessibleName(t("Önizleme yükleme durumu"))
         self.yukleme_cubugu = QProgressBar()
         self.yukleme_cubugu.setRange(0, 0)
@@ -113,8 +118,10 @@ class Onizleme(QWidget):
         self.yukleme.hide()
         k.addWidget(self.yukleme)
 
-        nav = QHBoxLayout()
-        nav.setContentsMargins(0, 0, 0, 0)
+        self.pdf_nav = QFrame()
+        self.pdf_nav.setObjectName("previewToolbar")
+        nav = QHBoxLayout(self.pdf_nav)
+        nav.setContentsMargins(10, 7, 10, 7)
         nav.setSpacing(8)
         self.once = QPushButton("<")
         self.once.setAccessibleName(t("Önceki sayfa"))
@@ -123,7 +130,7 @@ class Onizleme(QWidget):
         self.sonra.setAccessibleName("Sonraki sayfa")
         self.sonra.setToolTip(t("Sonraki sayfa (Sağ ok)"))
         self.sayfa_no = QSpinBox()
-        self.sayfa_no.setFixedWidth(66)
+        self.sayfa_no.setFixedWidth(70)
         self.sayfa_no.setAccessibleName(t("Sayfa numarası"))
         self.sayfa_no.setMinimum(1)
         nav.addWidget(self.once)
@@ -148,14 +155,12 @@ class Onizleme(QWidget):
         nav.addWidget(self.buyut)
         for b in (self.once, self.sonra, self.buyut, self.kucult):
             b.setProperty("dar", True)
-            b.setFixedWidth(36)
+            b.setFixedWidth(34)
         self.once.clicked.connect(lambda: self._git(self._sayfa - 1))
         self.sonra.clicked.connect(lambda: self._git(self._sayfa + 1))
         self.sayfa_no.valueChanged.connect(lambda v: self._git(v))
         self.buyut.clicked.connect(lambda: self._zoom_adim(1))
         self.kucult.clicked.connect(lambda: self._zoom_adim(-1))
-        self.pdf_nav = QWidget()
-        self.pdf_nav.setLayout(nav)
         k.addWidget(self.pdf_nav)
 
         self.goruntu = QLabel()
@@ -172,9 +177,9 @@ class Onizleme(QWidget):
         # Page rail + page canvas side by side (rail visible only for PDFs).
         self.ray = QListWidget()
         self.ray.setObjectName("pageRail")
-        self.ray.setFixedWidth(96)
+        self.ray.setFixedWidth(98)
         self.ray.setIconSize(QSize(58, 74))
-        self.ray.setSpacing(2)
+        self.ray.setSpacing(3)
         self.ray.setUniformItemSizes(True)
         self.ray.setAccessibleName(t("Sayfa küçük resimleri"))
         self.ray.setToolTip(t("Sayfaya gitmek için küçük resme tıklayın"))
@@ -197,15 +202,20 @@ class Onizleme(QWidget):
         k.addWidget(self.metin, 1)
         self.empty = EmptyState(t("İçeriğe yakından bakın"), t("Bir arama sonucunu seçtiğinizde\nbelgenin önizlemesi burada açılır."), "document")
         k.addWidget(self.empty, 1)
+        alt_eylem = QHBoxLayout()
+        alt_eylem.setContentsMargins(0, 2, 0, 0)
+        alt_eylem.setSpacing(8)
         self.index_button = QPushButton(t('İndeks metnini göster'))
         self.index_button.setProperty("kucuk", True)
         self.index_button.setToolTip(t("Sayfa görüntüsü ile OCR/indeks metni arasında geçiş yapın"))
         self.index_button.clicked.connect(self._show_index)
-        k.addWidget(self.index_button)
+        alt_eylem.addWidget(self.index_button)
         self.more_button = QPushButton(t('Sonraki bölümleri yükle'))
         self.more_button.setProperty("kucuk", True)
         self.more_button.clicked.connect(self._load_more)
-        k.addWidget(self.more_button)
+        alt_eylem.addWidget(self.more_button)
+        alt_eylem.addStretch(1)
+        k.addLayout(alt_eylem)
 
         # Single re-render when the window size changes in fit modes.
         self._fit_timer = QTimer(self)
@@ -541,7 +551,7 @@ size change" would loop, because render hides then shows the canvas."""
         isler = []
         for sira in range(self._ray_yuklenen + 1, self._ray_yuklenen + adet + 1):
             item = QListWidgetItem(str(sira))
-            item.setSizeHint(QSize(62, 80))
+            item.setSizeHint(QSize(64, 82))
             item.setToolTip(f"Sayfa {sira}")
             item.setData(Qt.UserRole, sira)
             self.ray.addItem(item)

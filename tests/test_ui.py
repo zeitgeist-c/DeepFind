@@ -416,7 +416,7 @@ def test_gorunum_modu_kalicidir_ve_izgara(pencere):
     pencere._gorunum_ayarla("kompakt")
     assert pencere.sonuc_liste.itemDelegate().compact
     assert pencere.sonuc_panel.currentIndex() == 0
-    assert pencere.sonuc_liste.itemDelegate()._satir_yuksekligi() == 56
+    assert pencere.sonuc_liste.itemDelegate()._satir_yuksekligi() == 58
     assert (pencere.sonuc_liste.itemDelegate()._satir_yuksekligi()
             < CardDelegate(pencere.sonuc_liste, thumb=True)._satir_yuksekligi())
 

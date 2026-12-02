@@ -1,24 +1,67 @@
-"""Design tokens and the app stylesheet (0.5 UI language).
+"""Design tokens and the app stylesheet (Archival Studio visual language).
 
-Single surface + hairline divider: no card inside a card. The rail follows the theme
-(soft gray on light, neutral dark on dark). No hardcoded colors in code;
-wherever a color is needed, call `pal()`."""
+Single surface + hairline divider: crisp layered contrast, zero hardcoded colors
+outside TOKENS. Wherever a color is needed in code, call `pal()`."""
 from __future__ import annotations
 
 TOKENS = {
     "acik": {
-        "zemin": "#F1F3F7", "panel": "#FFFFFF", "yuzey2": "#F6F8FB",
-        "metin": "#101828", "ikincil": "#667085", "buton_metin": "#FFFFFF",
-        "marka": "#0E7C6B", "marka_tint": "#E7F4F1", "sinir": "#E4E7EC",
-        "secili": "#EFF6F4", "uyari": "#B54708", "hata": "#B42318", "basari": "#0E7C6B",
-        "ray": "#F6F8FB", "ray_aktif": "#E8EEF3", "ray_metin": "#101828", "ray_ikincil": "#667085",
+        "zemin": "#F4F5F7",
+        "panel": "#FFFFFF",
+        "yuzey2": "#F8F9FB",
+        "yuzey3": "#EEF1F5",
+        "metin": "#111827",
+        "ikincil": "#5B6475",
+        "buton_metin": "#FFFFFF",
+        "marka": "#0F766E",
+        "marka_hover": "#0D645D",
+        "marka_tint": "#E6F4F1",
+        "marka_sinir": "#99D5CC",
+        "sinir": "#E2E6ED",
+        "sinir_guclu": "#CBD2DE",
+        "secili": "#EBF5F3",
+        "uyari": "#B45309",
+        "uyari_tint": "#FEF3C7",
+        "hata": "#C81E1E",
+        "hata_tint": "#FDE8E8",
+        "basari": "#0F766E",
+        "basari_tint": "#E6F4F1",
+        "ray": "#F7F8FA",
+        "ray_hover": "#ECEFF4",
+        "ray_aktif": "#E4F0EE",
+        "ray_aksan": "#0F766E",
+        "ray_metin": "#1E293B",
+        "ray_ikincil": "#64748B",
+        "gorsel_zemin": "#ECEFF3",
     },
     "koyu": {
-        "zemin": "#0E1116", "panel": "#161B22", "yuzey2": "#1B212A",
-        "metin": "#E6EDF3", "ikincil": "#9BA6B4", "buton_metin": "#062B24",
-        "marka": "#4FD1B5", "marka_tint": "#15332D", "sinir": "#333B47",
-        "secili": "#1E312E", "uyari": "#F0B45C", "hata": "#FF8A8A", "basari": "#4FD1B5",
-        "ray": "#12171D", "ray_aktif": "#232A34", "ray_metin": "#E6EDF3", "ray_ikincil": "#9BA6B4",
+        "zemin": "#0D1117",
+        "panel": "#151B23",
+        "yuzey2": "#11161D",
+        "yuzey3": "#1E2632",
+        "metin": "#F0F4F8",
+        "ikincil": "#8E9BAE",
+        "buton_metin": "#042420",
+        "marka": "#2DD4BF",
+        "marka_hover": "#5EEAD4",
+        "marka_tint": "#112E2B",
+        "marka_sinir": "#1E5C54",
+        "sinir": "#26303F",
+        "sinir_guclu": "#374458",
+        "secili": "#152C2A",
+        "uyari": "#F5B74F",
+        "uyari_tint": "#2D2211",
+        "hata": "#F87171",
+        "hata_tint": "#2F1618",
+        "basari": "#2DD4BF",
+        "basari_tint": "#112E2B",
+        "ray": "#0F141B",
+        "ray_hover": "#19212C",
+        "ray_aktif": "#152B2A",
+        "ray_aksan": "#2DD4BF",
+        "ray_metin": "#E6EDF3",
+        "ray_ikincil": "#8E9BAE",
+        "gorsel_zemin": "#0A0D12",
     },
 }
 
@@ -185,19 +228,31 @@ def install_turkish(app):
 
 def app_icon():
     from PySide6.QtCore import Qt, QRectF
-    from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+    from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
+    acik = TOKENS["acik"]
     pixmap = QPixmap(64, 64)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setPen(Qt.NoPen)
-    painter.setBrush(QColor("#0E7C6B"))
-    painter.drawRoundedRect(QRectF(0, 0, 64, 64), 14, 14)
-    painter.setBrush(QColor("#FFFFFF"))
-    painter.drawRoundedRect(QRectF(19, 12, 28, 40), 4, 4)
-    painter.setPen(QPen(QColor("#0E7C6B"), 3))
-    for y, end in ((25, 40), (33, 40), (41, 35)):
-        painter.drawLine(25, y, end, y)
+    grad = QLinearGradient(0, 0, 64, 64)
+    grad.setColorAt(0.0, QColor(acik["marka"]))
+    grad.setColorAt(1.0, QColor(acik["marka_hover"]))
+    painter.setBrush(grad)
+    painter.drawRoundedRect(QRectF(1, 1, 62, 62), 16, 16)
+    # Crisp layered archival sheet
+    sheet = QColor(acik["panel"])
+    sheet_soft = QColor(acik["panel"])
+    sheet_soft.setAlpha(110)
+    painter.setBrush(sheet_soft)
+    painter.drawRoundedRect(QRectF(16, 15, 28, 36), 5, 5)
+    painter.setBrush(sheet)
+    painter.drawRoundedRect(QRectF(20, 12, 28, 40), 5, 5)
+    pen = QPen(QColor(acik["marka"]), 3.0)
+    pen.setCapStyle(Qt.RoundCap)
+    painter.setPen(pen)
+    for y, end in ((24, 41), (32, 41), (40, 34)):
+        painter.drawLine(26, y, end, y)
     painter.end()
     return QIcon(pixmap)
 
@@ -213,7 +268,7 @@ def symbol_icon(kind, color=None):
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(2, 2)
-    pen = QPen(QColor(color), 1.5)
+    pen = QPen(QColor(color), 1.6)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
@@ -295,12 +350,14 @@ def stylesheet(p: dict) -> str:
     assets = (Path(__file__).parent / "assets").as_posix()
     check = "check-dark.svg" if p.get("zemin") == TOKENS["koyu"]["zemin"] else "check-light.svg"
     return f"""
-QWidget {{ color: {p['metin']}; font-family: 'Segoe UI'; font-size: 14px; }}
+QWidget {{ color: {p['metin']}; font-family: 'Segoe UI'; font-size: 13.5px; }}
 QMainWindow, QDialog, QWizard, QWidget#kok, QWidget#sayfa {{ background: {p['zemin']}; }}
 
-/* -- yüzeyler: tek katman, kıl payı çerçeve -- */
+/* -- yüzeyler: tek katman, net sınır hiyerarşisi -- */
 QFrame#card, QWidget#pageCard, QWidget#preview, QWizardPage#setupPage, QFrame#panel {{
  background: {p['panel']}; border: 1px solid {p['sinir']}; border-radius: 12px; }}
+QFrame#subCard {{
+ background: {p['yuzey2']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
 QFrame#sideRail, QWidget#sideRail {{ background: {p['yuzey2']}; border: none;
  border-right: 1px solid {p['sinir']}; border-radius: 0px; }}
 QFrame#rail {{ background: {p['ray']}; border: none;
@@ -312,62 +369,79 @@ QFrame#ayrac {{ background: {p['sinir']}; border: none; min-height: 1px; max-hei
 QFrame#ayracD {{ background: {p['sinir']}; border: none; min-width: 1px; max-width: 1px; }}
 QFrame#bolme {{ background: {p['sinir']}; border: none; min-height: 1px; max-height: 1px; }}
 QWidget#statStrip {{ background: {p['panel']}; border: 1px solid {p['sinir']}; border-radius: 12px; }}
+QFrame#previewToolbar {{ background: {p['yuzey2']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
+QFrame#segmented {{ background: {p['yuzey3']}; border: 1px solid {p['sinir']}; border-radius: 9px; }}
 QStackedWidget {{ background: transparent; }}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
-QScrollArea#paperCanvas {{ background: {p['zemin']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
-QLabel#thumbBox {{ background: {p['yuzey2']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
+QScrollArea#paperCanvas {{ background: {p['gorsel_zemin']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
+QLabel#thumbBox {{ background: {p['gorsel_zemin']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
 QListWidget#pageRail {{ background: {p['yuzey2']}; border: 1px solid {p['sinir']};
- border-radius: 10px; padding: 6px; }}
-QListWidget#pageRail::item {{ border-radius: 7px; padding: 3px; color: {p['ikincil']};
- text-align: center; }}
-QListWidget#pageRail::item:hover {{ background: {p['secili']}; }}
+ border-radius: 10px; padding: 6px; outline: none; }}
+QListWidget#pageRail::item {{ border-radius: 7px; padding: 4px; color: {p['ikincil']};
+ text-align: center; border: 1px solid transparent; }}
+QListWidget#pageRail::item:hover {{ background: {p['secili']}; color: {p['metin']}; }}
 QListWidget#pageRail::item:selected {{ background: {p['secili']}; color: {p['metin']};
- border: 1px solid {p['marka']}; }}
+ border: 1px solid {p['marka']}; font-weight: 600; }}
 
-/* -- filter chips -- */
-QFrame#cip {{ background: {p['marka_tint']}; border: 1px solid {p['sinir']};
- border-radius: 999px; }}
+/* -- filter chips (safe Qt radius so pill never flattens to 0px) -- */
+QFrame#cip {{ background: {p['marka_tint']}; border: 1px solid {p['marka_sinir']};
+ border-radius: 11px; }}
 QLabel[cipMetin="true"] {{ color: {p['marka']}; font-size: 12px; font-weight: 600;
  background: transparent; }}
 QPushButton#cipKaldir {{ background: transparent; border: none; color: {p['marka']};
- font-size: 13px; font-weight: 700; padding: 0px; }}
-QPushButton#cipKaldir:hover {{ background: {p['sinir']}; border-radius: 8px; }}
-QListView#gridList {{ border: none; padding: 0; background: transparent; }}
+ font-size: 13px; font-weight: 700; padding: 0px; border-radius: 8px; }}
+QPushButton#cipKaldir:hover {{ background: {p['marka_sinir']}; color: {p['metin']}; }}
+QListView#gridList {{ border: none; padding: 0; background: transparent; outline: none; }}
 QWidget#ayarGovde {{ background: {p['zemin']}; }}
 
 /* -- tipografi -- */
-QLabel[eyebrow="true"] {{ color: {p['ikincil']}; font-size: 11px; font-weight: 700; }}
-QLabel[subheading="true"] {{ font-size: 15px; font-weight: 600; }}
-QLabel[hero="true"] {{ font-size: 28px; font-weight: 700; }}
-QLabel[baslik="true"][hero="true"] {{ font-size: 30px; }}
-QLabel[baslik="true"] {{ font-size: 19px; font-weight: 700; }}
+QLabel[eyebrow="true"] {{ color: {p['ikincil']}; font-size: 11px; font-weight: 700;
+ letter-spacing: 0.4px; }}
+QLabel[sectionTitle="true"] {{ color: {p['ikincil']}; font-size: 11.5px; font-weight: 700;
+ letter-spacing: 0.5px; padding-top: 14px; padding-bottom: 4px; }}
+QLabel[subheading="true"] {{ font-size: 15px; font-weight: 600; color: {p['metin']}; }}
+QLabel[hero="true"] {{ font-size: 27px; font-weight: 700; color: {p['metin']}; }}
+QLabel[baslik="true"][hero="true"] {{ font-size: 29px; font-weight: 700; }}
+QLabel[baslik="true"] {{ font-size: 20px; font-weight: 700; color: {p['metin']}; }}
 QLabel[ikincil="true"] {{ color: {p['ikincil']}; }}
-QLabel[uyari="true"] {{ color: {p['uyari']}; }}
+QLabel[uyari="true"] {{ color: {p['uyari']}; background: {p['uyari_tint']};
+ border: 1px solid {p['uyari']}; border-radius: 8px; padding: 7px 11px; font-size: 12.5px; }}
 QLabel[hata="true"] {{ color: {p['hata']}; }}
-QLabel[basari="true"] {{ color: {p['basari']}; }}
-QLabel#step {{ color: {p['ray_ikincil']}; padding: 9px 10px; border-radius: 8px; }}
-QLabel#step[active="true"] {{ color: {p['metin']}; background: {p['ray_aktif']}; font-weight: 600; }}
-QLabel#step[done="true"] {{ color: {p['marka']}; }}
+QLabel#sorguUyari {{ color: {p['hata']}; background: {p['hata_tint']};
+ border: 1px solid {p['hata']}; border-radius: 8px; padding: 8px 12px; }}
+QLabel[basari="true"] {{ color: {p['basari']}; font-weight: 600; }}
+QLabel#step {{ color: {p['ray_ikincil']}; padding: 9px 12px; border-radius: 8px;
+ border-left: 3px solid transparent; }}
+QLabel#step[active="true"] {{ color: {p['metin']}; background: {p['ray_aktif']};
+ font-weight: 600; border-left: 3px solid {p['ray_aksan']}; }}
+QLabel#step[done="true"] {{ color: {p['marka']}; font-weight: 600; }}
 QLabel#numb {{ background: {p['marka']}; color: {p['buton_metin']};
  border-radius: 9px; font-weight: 700; font-size: 12px; padding: 2px 7px; }}
 
-/* -- rozetler -- */
+/* -- rozetler (safe explicit radius for Qt QSS) -- */
 QLabel[pill="true"] {{ color: {p['marka']}; background: {p['marka_tint']};
- padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }}
-QLabel[sayac="true"] {{ color: {p['ikincil']}; background: {p['yuzey2']};
- border: 1px solid {p['sinir']}; padding: 2px 9px; border-radius: 999px; font-size: 12px; }}
+ border: 1px solid {p['marka_sinir']}; padding: 3px 11px; border-radius: 11px;
+ font-size: 12px; font-weight: 600; }}
+QLabel[sayac="true"] {{ color: {p['ikincil']}; background: {p['yuzey3']};
+ border: 1px solid {p['sinir']}; padding: 2px 9px; border-radius: 10px;
+ font-size: 11.5px; font-weight: 600; }}
 
 /* -- girdiler -- */
 QListWidget, QListView, QTreeView, QTableWidget, QTextBrowser, QLineEdit, QComboBox,
 QSpinBox, QTimeEdit, QPlainTextEdit {{ background: {p['panel']}; color: {p['metin']};
- border: 1px solid {p['sinir']}; border-radius: 8px; padding: 7px 10px;
- selection-background-color: {p['secili']}; selection-color: {p['metin']}; }}
+ border: 1px solid {p['sinir']}; border-radius: 8px; padding: 7px 11px;
+ selection-background-color: {p['secili']}; selection-color: {p['metin']}; outline: none; }}
+QLineEdit:hover, QComboBox:hover, QTimeEdit:hover, QSpinBox:hover {{
+ border-color: {p['sinir_guclu']}; }}
 QLineEdit:focus, QComboBox:focus, QTimeEdit:focus, QSpinBox:focus, QPlainTextEdit:focus,
-QTextBrowser:focus {{ border: 1px solid {p['marka']}; }}
-QLineEdit#search {{ min-height: 34px; padding: 9px 14px; font-size: 15px; border-radius: 10px; }}
-QComboBox {{ padding-right: 26px; }}
-QComboBox::drop-down {{ border: none; width: 24px; }}
+QTextBrowser:focus {{ border: 1.5px solid {p['marka']}; }}
+QLineEdit#search {{ min-height: 36px; padding: 9px 15px; font-size: 15px;
+ border-radius: 11px; border: 1.5px solid {p['sinir']}; }}
+QLineEdit#search:hover {{ border-color: {p['sinir_guclu']}; }}
+QLineEdit#search:focus {{ border: 1.5px solid {p['marka']}; }}
+QComboBox {{ padding-right: 28px; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
 QComboBox::down-arrow {{ image: url("{assets}/chevron-down.svg"); width: 11px; height: 7px; }}
 QTimeEdit, QSpinBox {{ padding-right: 26px; }}
 QTimeEdit::up-button, QSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right; border: none; width: 22px; }}
@@ -375,73 +449,104 @@ QTimeEdit::down-button, QSpinBox::down-button {{ subcontrol-origin: border; subc
 QTimeEdit::up-arrow, QSpinBox::up-arrow {{ image: url("{assets}/chevron-up.svg"); width: 10px; height: 6px; }}
 QTimeEdit::down-arrow, QSpinBox::down-arrow {{ image: url("{assets}/chevron-down.svg"); width: 10px; height: 6px; }}
 QComboBox QAbstractItemView {{ background: {p['panel']}; color: {p['metin']};
- border: 1px solid {p['sinir']}; padding: 4px; selection-background-color: {p['secili']}; }}
+ border: 1px solid {p['sinir_guclu']}; border-radius: 8px; padding: 4px;
+ selection-background-color: {p['secili']}; selection-color: {p['metin']}; outline: none; }}
 
-/* -- butonlar: üç çeşit -- */
+/* -- butonlar: tutarlı hiyerarşi -- */
 QPushButton {{ background: {p['panel']}; color: {p['metin']};
- border: 1px solid {p['sinir']}; border-radius: 8px; padding: 7px 13px; font-weight: 600; }}
-QPushButton:hover {{ background: {p['secili']}; border-color: {p['marka']}; }}
-QPushButton:pressed {{ background: {p['sinir']}; }}
+ border: 1px solid {p['sinir']}; border-radius: 8px; padding: 7px 14px;
+ font-weight: 600; outline: none; }}
+QPushButton:hover {{ background: {p['yuzey2']}; border-color: {p['sinir_guclu']}; }}
+QPushButton:pressed {{ background: {p['yuzey3']}; }}
+QPushButton:checked {{ background: {p['marka_tint']}; color: {p['marka']};
+ border-color: {p['marka_sinir']}; }}
 QPushButton:default, QPushButton[birincil="true"] {{ background: {p['marka']};
  color: {p['buton_metin']}; border: 1px solid transparent; }}
-QPushButton:default:hover, QPushButton[birincil="true"]:hover {{ border-color: {p['metin']}; }}
-QPushButton[ghost="true"] {{ background: transparent; border: none; color: {p['marka']}; font-weight: 600; }}
-QPushButton[ghost="true"]:hover {{ background: {p['marka_tint']}; border: none; }}
-QPushButton[tehlike="true"] {{ background: transparent; color: {p['hata']}; border: 1px solid {p['sinir']}; }}
-QPushButton[tehlike="true"]:hover {{ border-color: {p['hata']}; background: transparent; }}
-QPushButton[kucuk="true"] {{ padding: 4px 10px; font-size: 12px; border-radius: 7px; }}
+QPushButton:default:hover, QPushButton[birincil="true"]:hover {{ background: {p['marka_hover']};
+ border-color: transparent; }}
+QPushButton[ghost="true"] {{ background: transparent; border: 1px solid transparent;
+ color: {p['marka']}; font-weight: 600; }}
+QPushButton[ghost="true"]:hover {{ background: {p['marka_tint']}; border-color: transparent; }}
+QPushButton[tehlike="true"] {{ background: transparent; color: {p['hata']};
+ border: 1px solid {p['sinir']}; }}
+QPushButton[tehlike="true"]:hover {{ border-color: {p['hata']}; background: {p['hata_tint']}; }}
+QPushButton[kucuk="true"] {{ padding: 5px 11px; font-size: 12.5px; border-radius: 7px; }}
 QPushButton[dar="true"] {{ padding: 5px 8px; }}
-QPushButton:disabled {{ color: {p['ikincil']}; background: {p['panel']}; border-color: {p['sinir']}; }}
-QPushButton[birincil="true"]:disabled {{ background: {p['sinir']}; color: {p['ikincil']}; }}
+QPushButton[segment="true"] {{ background: transparent; border: 1px solid transparent;
+ border-radius: 7px; padding: 4px 7px; }}
+QPushButton[segment="true"]:hover {{ background: {p['yuzey2']}; }}
+QPushButton[segment="true"]:checked {{ background: {p['panel']};
+ border: 1px solid {p['sinir']}; color: {p['marka']}; }}
+QPushButton:disabled {{ color: {p['ikincil']}; background: {p['yuzey2']}; border-color: {p['sinir']}; }}
+QPushButton[birincil="true"]:disabled {{ background: {p['yuzey3']}; color: {p['ikincil']};
+ border-color: {p['sinir']}; }}
 
 /* -- listeler -- */
 QListView::item {{ padding: 10px; border-radius: 8px; }}
 QListView::item:hover {{ background: {p['yuzey2']}; }}
 QListView::item:selected {{ background: {p['secili']}; color: {p['metin']}; }}
-QListView#cardList {{ border: none; padding: 0; background: transparent; }}
-QTreeView {{ background: {p['panel']}; alternate-background-color: {p['yuzey2']}; }}
-QTreeView::item {{ min-height: 26px; }}
+QListView#cardList {{ border: none; padding: 2px 0; background: transparent; outline: none; }}
+QTreeView {{ background: {p['panel']}; alternate-background-color: {p['yuzey2']}; outline: none; }}
+QTreeView::item {{ min-height: 28px; padding: 2px 4px; border-radius: 5px; }}
+QTreeView::item:hover {{ background: {p['yuzey2']}; }}
 QTreeView::item:selected {{ background: {p['secili']}; color: {p['metin']}; }}
-QHeaderView::section {{ background: {p['yuzey2']}; padding: 9px; border: none;
- border-bottom: 1px solid {p['sinir']}; }}
+QHeaderView::section {{ background: {p['yuzey2']}; color: {p['ikincil']}; padding: 9px 10px;
+ border: none; border-bottom: 1px solid {p['sinir']}; font-weight: 600; font-size: 12px; }}
 
-/* -- ray -- */
+/* -- sol gezinme rayı -- */
 QListWidget#navigation {{ background: transparent; color: {p['ray_metin']};
- border: none; padding: 0; }}
-QListWidget#navigation::item {{ padding: 8px 10px; margin: 1px 0; border-radius: 8px; }}
-QListWidget#navigation::item:hover {{ background: {p['ray_aktif']}; }}
-QListWidget#navigation::item:selected {{ background: {p['ray_aktif']}; font-weight: 600; color: {p['metin']}; }}
-QFrame#rail QPushButton {{ background: transparent; color: {p['ray_metin']};
- border: 1px solid {p['sinir']}; padding: 7px 8px; text-align: left; }}
-QFrame#rail QPushButton:hover {{ background: {p['ray_aktif']}; border-color: {p['marka']}; }}
+ border: none; padding: 0; outline: none; }}
+QListWidget#navigation::item {{ padding: 9px 12px; margin: 2px 0; border-radius: 9px; }}
+QListWidget#navigation::item:hover {{ background: {p['ray_hover']}; }}
+QListWidget#navigation::item:selected {{ background: {p['ray_aktif']}; font-weight: 600;
+ color: {p['metin']}; }}
+QFrame#rail QPushButton {{ background: transparent; color: {p['ray_ikincil']};
+ border: 1px solid transparent; border-radius: 8px; padding: 8px 10px;
+ text-align: left; font-weight: 600; }}
+QFrame#rail QPushButton:hover {{ background: {p['ray_hover']}; color: {p['ray_metin']};
+ border-color: {p['sinir']}; }}
 
-/* -- diğer -- */
-QCheckBox {{ spacing: 9px; padding: 4px 0; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border: 1px solid {p['sinir']};
- border-radius: 4px; background: {p['panel']}; }}
+/* -- seçim kutuları ve radyo -- */
+QCheckBox {{ spacing: 9px; padding: 4px 0; outline: none; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border: 1.5px solid {p['sinir_guclu']};
+ border-radius: 5px; background: {p['panel']}; }}
+QCheckBox::indicator:hover {{ border-color: {p['marka']}; }}
 QCheckBox::indicator:checked {{ background: {p['marka']}; border-color: {p['marka']};
  image: url("{assets}/{check}"); }}
-QProgressBar {{ border: none; background: {p['sinir']}; border-radius: 4px; min-height: 6px; max-height: 6px; }}
+QRadioButton {{ spacing: 10px; padding: 4px 0; font-weight: 600; outline: none; }}
+QRadioButton:disabled {{ color: {p['ikincil']}; }}
+QRadioButton::indicator {{ width: 17px; height: 17px; border-radius: 9px;
+ border: 1.5px solid {p['sinir_guclu']}; background: {p['panel']}; }}
+QRadioButton::indicator:hover {{ border-color: {p['marka']}; }}
+QRadioButton::indicator:checked {{ border: 5px solid {p['marka']}; background: {p['panel']}; }}
+
+/* -- ilerleme, durum çubuğu, menüler, kaydırma -- */
+QProgressBar {{ border: none; background: {p['yuzey3']}; border-radius: 4px;
+ min-height: 6px; max-height: 6px; color: {p['metin']}; font-size: 12px; font-weight: 600; }}
 QProgressBar::chunk {{ background: {p['marka']}; border-radius: 4px; }}
-QStatusBar {{ background: {p['yuzey2']}; color: {p['ikincil']};
- border-top: 1px solid {p['sinir']}; font-size: 12px; }}
+QStatusBar {{ background: {p['panel']}; color: {p['ikincil']};
+ border-top: 1px solid {p['sinir']}; font-size: 12px; padding: 2px 8px; }}
 QStatusBar::item {{ border: none; }}
-QMenuBar, QMenu {{ background: {p['panel']}; color: {p['metin']}; }}
-QMenu::item:selected {{ background: {p['secili']}; }}
+QMenuBar, QMenu {{ background: {p['panel']}; color: {p['metin']};
+ border: 1px solid {p['sinir']}; border-radius: 8px; padding: 4px; }}
+QMenu::item {{ padding: 6px 14px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {p['secili']}; color: {p['metin']}; }}
 QSplitter::handle {{ background: {p['sinir']}; width: 1px; height: 1px; }}
 QSplitter::handle:hover {{ background: {p['marka']}; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {p['sinir']}; border-radius: 4px; min-height: 26px; }}
+QScrollBar:vertical {{ background: transparent; width: 9px; margin: 3px 1px; }}
+QScrollBar::handle:vertical {{ background: {p['sinir_guclu']}; border-radius: 4px; min-height: 28px; }}
 QScrollBar::handle:vertical:hover {{ background: {p['ikincil']}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: {p['sinir']}; border-radius: 4px; min-width: 26px; }}
+QScrollBar:horizontal {{ background: transparent; height: 9px; margin: 1px 3px; }}
+QScrollBar::handle:horizontal {{ background: {p['sinir_guclu']}; border-radius: 4px; min-width: 28px; }}
 QScrollBar::handle:horizontal:hover {{ background: {p['ikincil']}; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
-QToolTip {{ background: {p['panel']}; color: {p['metin']}; border: 1px solid {p['sinir']}; }}
-QPlainTextEdit#log {{ font-family: 'Cascadia Mono', 'Consolas'; font-size: 12px; }}
+QToolTip {{ background: {p['panel']}; color: {p['metin']};
+ border: 1px solid {p['sinir_guclu']}; border-radius: 6px; padding: 5px 8px; font-size: 12px; }}
+QPlainTextEdit#log {{ font-family: 'Cascadia Mono', 'Consolas'; font-size: 12px;
+ background: {p['yuzey2']}; }}
 """
 
 
@@ -497,6 +602,7 @@ def scan_icons(paused=False):
     """Pre-rendered tray frames; the document itself stays stationary."""
     from PySide6.QtCore import Qt, QRectF
     from PySide6.QtGui import QPixmap, QPainter, QPen, QColor, QIcon
+    accent = TOKENS["koyu"]["marka"]
     result = []
     for frame in range(1 if paused else 8):
         pixmap = QPixmap(64, 64)
@@ -504,7 +610,7 @@ def scan_icons(paused=False):
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.drawPixmap(10, 10, app_icon().pixmap(44, 44))
-        painter.setPen(QPen(QColor("#4FD1B5"), 5))
+        painter.setPen(QPen(QColor(accent), 5))
         if paused:
             painter.drawLine(24, 54, 24, 63)
             painter.drawLine(36, 54, 36, 63)

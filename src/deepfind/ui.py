@@ -49,10 +49,11 @@ def sayfa_basi(baslik, aciklama=""):
     bar.setObjectName("headBar")
     bar.setAttribute(Qt.WA_StyledBackground, True)
     outer = QHBoxLayout(bar)
-    outer.setContentsMargins(22, 16, 22, 14)
+    outer.setContentsMargins(24, 15, 24, 15)
     outer.setSpacing(16)
     text = QVBoxLayout()
-    text.setSpacing(2)
+    text.setContentsMargins(0, 0, 0, 0)
+    text.setSpacing(3)
     bar.baslik = QLabel(baslik)
     bar.baslik.setProperty("baslik", True)
     text.addWidget(bar.baslik)
@@ -63,7 +64,9 @@ def sayfa_basi(baslik, aciklama=""):
     text.addWidget(bar.aciklama)
     outer.addLayout(text, 1)
     bar.denetim = QHBoxLayout()
+    bar.denetim.setContentsMargins(0, 0, 0, 0)
     bar.denetim.setSpacing(8)
+    bar.denetim.setAlignment(Qt.AlignVCenter)
     outer.addLayout(bar.denetim)
     return bar
 
@@ -91,14 +94,16 @@ def ilerleme_cubugu(yukseklik=24):
     """
     bar = QProgressBar()
     bar.setTextVisible(True)
+    radius = max(5, min(8, yukseklik // 3))
     bar.setStyleSheet(
-        "QProgressBar { min-height: %dpx; max-height: %dpx; text-align: center; }"
-        % (yukseklik, yukseklik))
+        "QProgressBar { min-height: %dpx; max-height: %dpx; border-radius: %dpx; text-align: center; }"
+        " QProgressBar::chunk { border-radius: %dpx; }"
+        % (yukseklik, yukseklik, radius, radius))
     return bar
 
 
 def stat_seridi(kalemler):
-    """Metric strip: (title, value, caption) triples with no boxes."""
+    """Metric strip: (title, value, caption) triples with crisp vertical hairlines."""
     strip = QWidget()
     strip.setObjectName("statStrip")
     strip.setAttribute(Qt.WA_StyledBackground, True)
@@ -110,12 +115,15 @@ def stat_seridi(kalemler):
             row.addWidget(ayrac_d())
         cell = QWidget()
         inner = QVBoxLayout(cell)
-        inner.setContentsMargins(16, 13, 16, 13)
-        inner.setSpacing(3)
+        inner.setContentsMargins(20, 15, 20, 15)
+        inner.setSpacing(4)
         inner.addWidget(label(key, "eyebrow"))
         deger = QLabel(value)
         deger.setProperty("subheading", True)
-        deger.setStyleSheet("font-size:20px; font-weight:650;")
+        font = QFont(deger.font())
+        font.setPixelSize(22)
+        font.setWeight(QFont.Bold)
+        deger.setFont(font)
         inner.addWidget(deger)
         if hint:
             inner.addWidget(label(hint, "ikincil"))
@@ -129,10 +137,11 @@ def ayar_satiri(baslik, ipucu, denetim):
     """Settings row: title+hint left, control right; hairline rule below."""
     satir = QWidget()
     outer = QHBoxLayout(satir)
-    outer.setContentsMargins(0, 9, 0, 9)
-    outer.setSpacing(18)
+    outer.setContentsMargins(2, 12, 2, 12)
+    outer.setSpacing(20)
     sol = QVBoxLayout()
-    sol.setSpacing(1)
+    sol.setContentsMargins(0, 0, 0, 0)
+    sol.setSpacing(2)
     ad = QLabel(baslik)
     ad.setWordWrap(True)
     font = QFont(ad.font())
@@ -172,9 +181,13 @@ goes under its minimum measure, it takes the extra space itself."""
         self.setMaximumHeight(maximum_height)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         self._kaynak = None
+        self._yerlestir()
 
     def gorsel_ata(self, pixmap):
         self._kaynak = pixmap if (pixmap is not None and not pixmap.isNull()) else None
+        self._yerlestir()
+
+    def yenile(self):
         self._yerlestir()
 
     def resizeEvent(self, event):
@@ -183,9 +196,11 @@ goes under its minimum measure, it takes the extra space itself."""
 
     def _yerlestir(self):
         if self._kaynak is None:
-            self.clear()
+            p = theme.pal()
+            self.setPixmap(theme.symbol_icon("document", p["ikincil"]).pixmap(32, 32))
             return
-        self.setPixmap(self._kaynak.scaled(self.size(), Qt.KeepAspectRatio,
+        hedef = QSize(max(1, self.width() - 12), max(1, self.height() - 12))
+        self.setPixmap(self._kaynak.scaled(hedef, Qt.KeepAspectRatio,
                                            Qt.SmoothTransformation))
 
 
@@ -197,8 +212,8 @@ class Toast(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(13, 9, 13, 9)
-        self.row.setSpacing(9)
+        self.row.setContentsMargins(14, 10, 16, 10)
+        self.row.setSpacing(10)
         self.icon = QLabel()
         self.row.addWidget(self.icon)
         self.text = QLabel("")
@@ -214,8 +229,10 @@ class Toast(QWidget):
         self.icon.setPixmap(theme.symbol_icon("check", pal["marka"]).pixmap(16, 16))
         self.text.setText(mesaj)
         self.setStyleSheet(
-            f"QWidget {{ background: {pal['marka_tint']}; border-radius: 9px; }}"
-            f" QLabel {{ background: transparent; color: {pal['marka']}; font-size: 12px; font-weight: 600; }}")
+            f"QWidget {{ background: {pal['panel']}; border: 1px solid {pal['marka_sinir']};"
+            f" border-radius: 10px; }}"
+            f" QLabel {{ background: transparent; border: none; color: {pal['metin']};"
+            f" font-size: 12.5px; font-weight: 600; }}")
         self.adjustSize()
         self.yerlestir()
         self.show()
@@ -233,20 +250,22 @@ class Toast(QWidget):
 
 def brand(layout, *, size=34):
     row = QHBoxLayout()
-    row.setSpacing(9)
+    row.setSpacing(11)
     icon = QLabel()
     icon.setPixmap(theme.app_icon().pixmap(size, size))
     icon.setAccessibleName("DeepFind logosu")
     row.addWidget(icon)
     text = QVBoxLayout()
-    text.setSpacing(0)
+    text.setContentsMargins(0, 0, 0, 0)
+    text.setSpacing(1)
     from .version import __version__
     title = QHBoxLayout()
+    title.setContentsMargins(0, 0, 0, 0)
     title.setSpacing(6)
     ad = QLabel("DeepFind")
     font = QFont(ad.font())
     font.setPixelSize(15)
-    font.setWeight(QFont.DemiBold)
+    font.setWeight(QFont.Bold)
     ad.setFont(font)
     title.addWidget(ad)
     surum = QLabel(__version__)
@@ -267,17 +286,18 @@ class EmptyState(QWidget):
         self.kind = kind
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setContentsMargins(28, 28, 28, 28)
         layout.addStretch()
         self.icon = QLabel()
         self.icon.setAlignment(Qt.AlignCenter)
-        self.icon.setFixedSize(72, 72)
+        self.icon.setFixedSize(68, 68)
         self.yenile()
         kutu = QHBoxLayout()
         kutu.addStretch()
         kutu.addWidget(self.icon)
         kutu.addStretch()
         layout.addLayout(kutu)
+        layout.addSpacing(4)
         self.title = label(title, "subheading")
         self.title.setAlignment(Qt.AlignCenter)
         self.text = label(text, "ikincil")
@@ -291,10 +311,10 @@ class EmptyState(QWidget):
 
     def yenile(self):
         p = theme.pal()
-        self.icon.setPixmap(theme.symbol_icon(self.kind, p["ikincil"]).pixmap(36, 36))
+        self.icon.setPixmap(theme.symbol_icon(self.kind, p["marka"]).pixmap(30, 30))
         self.icon.setStyleSheet(
-            f"QLabel {{ background: {p['yuzey2']}; border: 1px solid {p['sinir']};"
-            f" border-radius: 18px; padding: 17px; }}")
+            f"QLabel {{ background: {p['marka_tint']}; border: 1px solid {p['marka_sinir']};"
+            f" border-radius: 18px; padding: 16px; }}")
 
 
 class CardDelegate(QStyledItemDelegate):
@@ -320,10 +340,10 @@ so load latency never jolts the layout into reflow."""
 
     def _satir_yuksekligi(self):
         if self.compact:
-            return 56
+            return 58
         if self.kind == "document":
-            return 104
-        return 78
+            return 108
+        return 80
 
     def sizeHint(self, option, index):
         return QSize(240, self._satir_yuksekligi())
@@ -331,21 +351,22 @@ so load latency never jolts the layout into reflow."""
     def _gorsel_ciz(self, painter, index, kutu: QRectF, p):
         """Draw the thumbnail box; place an icon on neutral ground when imageless."""
         pixmap = index.data(Qt.DecorationRole)
+        painter.setPen(QPen(QColor(p["sinir"]), 1.0))
+        painter.setBrush(QColor(p["gorsel_zemin"]))
+        painter.drawRoundedRect(kutu, 7, 7)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
-            gorsel = pixmap.scaled(int(kutu.width()), int(kutu.height()),
+            ic_kutu = kutu.adjusted(1.5, 1.5, -1.5, -1.5)
+            gorsel = pixmap.scaled(int(ic_kutu.width()), int(ic_kutu.height()),
                                    Qt.KeepAspectRatio, Qt.SmoothTransformation)
             kirp = QPainterPath()
-            kirp.addRoundedRect(kutu, 7, 7)
+            kirp.addRoundedRect(ic_kutu, 6, 6)
             painter.save()
             painter.setClipPath(kirp)
-            painter.drawPixmap(int(kutu.left() + (kutu.width() - gorsel.width()) / 2),
-                               int(kutu.top() + (kutu.height() - gorsel.height()) / 2),
+            painter.drawPixmap(int(ic_kutu.left() + (ic_kutu.width() - gorsel.width()) / 2),
+                               int(ic_kutu.top() + (ic_kutu.height() - gorsel.height()) / 2),
                                gorsel)
             painter.restore()
             return
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(p["yuzey2"]))
-        painter.drawRoundedRect(kutu, 7, 7)
         ikon = self._ikon(p["ikincil"]).pixmap(20, 20)
         painter.drawPixmap(int(kutu.center().x() - 10), int(kutu.center().y() - 10), ikon)
 
@@ -353,34 +374,46 @@ so load latency never jolts the layout into reflow."""
         p = theme.pal()
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(option.rect.adjusted(0, 2, 0, -4))
+        rect = QRectF(option.rect.adjusted(2, 2, -2, -3))
         selected = bool(option.state & QStyle.State_Selected)
         hovered = bool(option.state & QStyle.State_MouseOver)
-        if selected or hovered:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(p["secili"] if selected else p["yuzey2"]))
-            painter.drawRoundedRect(rect, 9, 9)
         if selected:
+            painter.setPen(QPen(QColor(p["marka_sinir"]), 1.0))
+            painter.setBrush(QColor(p["secili"]))
+            painter.drawRoundedRect(rect, 9, 9)
+            painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(p["marka"]))
-            painter.drawRoundedRect(QRectF(rect.left(), rect.top() + 7, 3, rect.height() - 14), 2, 2)
+            painter.drawRoundedRect(QRectF(rect.left() + 1, rect.top() + 9, 3, rect.height() - 18), 1.5, 1.5)
+        elif hovered:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(p["yuzey2"]))
+            painter.drawRoundedRect(rect, 9, 9)
+        else:
+            # Subtle hairline divider between resting rows for easy scanning
+            ayrac_renk = QColor(p["sinir"])
+            ayrac_renk.setAlpha(150)
+            painter.setPen(QPen(ayrac_renk, 1.0))
+            painter.drawLine(int(rect.left() + 12), int(rect.bottom() + 1),
+                             int(rect.right() - 12), int(rect.bottom() + 1))
+
         lines = str(index.data(Qt.DisplayRole) or "").splitlines()
         ust = int(rect.top())
         gorsel_genislik = 0
         if self.thumb:
-            kutu = (QRectF(rect.left() + 8, ust + 5, 36, 46) if self.compact
-                    else QRectF(rect.left() + 10, ust + 9, 66, 86))
+            kutu = (QRectF(rect.left() + 10, ust + 5, 36, 44) if self.compact
+                    else QRectF(rect.left() + 12, ust + 9, 64, 84))
             self._gorsel_ciz(painter, index, kutu, p)
-            gorsel_genislik = int(kutu.width()) + 10
-        sol = int(rect.left() + 14 + gorsel_genislik)
-        genislik = max(20, int(rect.width() - 26 - gorsel_genislik))
+            gorsel_genislik = int(kutu.width()) + 12
+        sol = int(rect.left() + 16 + gorsel_genislik)
+        genislik = max(20, int(rect.width() - 28 - gorsel_genislik))
         if self.compact:
-            satirlar = (13, 11) if self.thumb else (14, 11.5)
-            yukseklikler = (28, 20) if self.thumb else (22, 18)
+            satirlar = (13.5, 11.5)
+            yukseklikler = (24, 19)
             if not self.thumb:
                 onbellek = self._ikon(p["marka"] if selected else p["ikincil"])
-                onbellek.paint(painter, QRect(int(rect.left() + 12), int(rect.top() + 13), 20, 20))
-                sol = int(rect.left() + 44)
-                genislik = max(20, int(rect.width() - 56))
+                onbellek.paint(painter, QRect(int(rect.left() + 14), int(rect.top() + 15), 20, 20))
+                sol = int(rect.left() + 46)
+                genislik = max(20, int(rect.width() - 58))
         else:
             satirlar = (14, 11.5, 11.5, 12.5, 11.5)
             yukseklikler = (24, 18, 18, 20, 18)
@@ -396,7 +429,7 @@ so load latency never jolts the layout into reflow."""
                 painter.setPen(QColor(p["metin"]))
             else:
                 painter.setPen(QColor(p["ikincil"]))
-            painter.drawText(sol, ust + yukseklikler[i] * (i + 1) - 4,
+            painter.drawText(sol, ust + yukseklikler[i] * (i + 1) - 3,
                              QFontMetrics(font).elidedText(metin, Qt.ElideRight, genislik))
         painter.restore()
 
@@ -410,7 +443,7 @@ class Cip(QFrame):
         super().__init__(parent)
         self.setObjectName("cip")
         row = QHBoxLayout(self)
-        row.setContentsMargins(9, 3, 5, 3)
+        row.setContentsMargins(10, 3, 5, 3)
         row.setSpacing(6)
         self.etiket = QLabel(metin)
         self.etiket.setProperty("cipMetin", True)
@@ -429,7 +462,7 @@ class Cip(QFrame):
 class GridDelegate(QStyledItemDelegate):
     """Grid view: thumbnail on top, name and one info line below."""
 
-    def __init__(self, parent, hucre=(176, 212)):
+    def __init__(self, parent, hucre=(176, 214)):
         super().__init__(parent)
         self.hucre = hucre
 
@@ -443,16 +476,17 @@ class GridDelegate(QStyledItemDelegate):
         rect = QRectF(option.rect.adjusted(5, 5, -5, -5))
         selected = bool(option.state & QStyle.State_Selected)
         hovered = bool(option.state & QStyle.State_MouseOver)
-        painter.setPen(Qt.NoPen)
+        painter.setPen(QPen(QColor(p["marka"] if selected else
+                                   (p["sinir_guclu"] if hovered else p["sinir"])),
+                            1.5 if selected else 1.0))
         painter.setBrush(QColor(p["secili"] if selected else
                                 (p["yuzey2"] if hovered else p["panel"])))
-        painter.drawRoundedRect(rect, 10, 10)
-        if selected:
-            painter.setPen(QPen(QColor(p["marka"]), 1.4))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(rect, 10, 10)
+        painter.drawRoundedRect(rect, 11, 11)
         kutu = QRectF(rect.left() + 9, rect.top() + 9, rect.width() - 18, rect.height() - 66)
         pixmap = index.data(Qt.DecorationRole)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(p["gorsel_zemin"]))
+        painter.drawRoundedRect(kutu, 7, 7)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
             gorsel = pixmap.scaled(int(kutu.width()), int(kutu.height()),
                                    Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -465,25 +499,23 @@ class GridDelegate(QStyledItemDelegate):
                                gorsel)
             painter.restore()
         else:
-            painter.setBrush(QColor(p["yuzey2"]))
-            painter.drawRoundedRect(kutu, 7, 7)
             ikon = theme.symbol_icon("document", p["ikincil"]).pixmap(24, 24)
             painter.drawPixmap(int(kutu.center().x() - 12), int(kutu.center().y() - 12), ikon)
         lines = str(index.data(Qt.DisplayRole) or "").splitlines()
         ad = QFont(option.font)
-        ad.setPixelSize(12)
+        ad.setPixelSize(12.5)
         ad.setWeight(QFont.DemiBold)
         painter.setFont(ad)
         painter.setPen(QColor(p["metin"]))
         genislik = int(rect.width() - 18)
-        painter.drawText(int(rect.left() + 9), int(kutu.bottom() + 20),
+        painter.drawText(int(rect.left() + 10), int(kutu.bottom() + 22),
                          QFontMetrics(ad).elidedText(lines[0] if lines else "", Qt.ElideMiddle, genislik))
         if len(lines) > 1:
             alt = QFont(option.font)
-            alt.setPixelSize(10)
+            alt.setPixelSize(10.5)
             painter.setFont(alt)
             painter.setPen(QColor(p["ikincil"]))
-            painter.drawText(int(rect.left() + 9), int(kutu.bottom() + 36),
+            painter.drawText(int(rect.left() + 10), int(kutu.bottom() + 39),
                              QFontMetrics(alt).elidedText(" • ".join(lines[1:3]),
                                                           Qt.ElideRight, genislik))
         painter.restore()
