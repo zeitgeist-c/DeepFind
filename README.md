@@ -214,7 +214,7 @@ $env:PYTHONPATH = 'src'
 
 `packaging/fetch_engine.py` downloads the official model and engine versions into the project's `build/embedding` area and verifies their digests. BF16 is for developer comparison only; Q8_0 ships.
 
-The version has a single source: `src/deepfind/version.py` (currently `0.10.17`).
+The version has a single source: `src/deepfind/version.py` (currently `0.10.18`).
 
 Do not pass a real vault password on the command line.
 

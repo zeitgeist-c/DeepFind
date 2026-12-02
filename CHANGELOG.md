@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.18
+- Visual design refresh ("Archival Studio" language): expanded light/dark token palettes, sharper single-surface hierarchy, segmented view switch, icon refresh and theme-aware navigation rail with active accent. No logic or translation-key changes.
+- Empty-row heights updated to match the new metrics (compact 58).
+
 ## 0.10.17
 - English presentation refresh: rewritten README, English screenshots, issue/PR templates and missing UI translation entries so English builds show translated labels for search history, filters and source counts.
 - Source panel no longer touches deleted Qt objects during resize (shiboken validity guard), closing a rare crash path.

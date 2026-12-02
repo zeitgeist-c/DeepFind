@@ -9,7 +9,7 @@ labels: bug
 <!-- One or two sentences. What did you do, what did you expect, what did you get instead? -->
 
 ## Version
-<!-- From the app title bar or Settings, e.g. 0.10.17. Installer (EXE) or ZIP? -->
+<!-- From the app title bar or Settings, e.g. 0.10.18. Installer (EXE) or ZIP? -->
 
 - App version:
 - Package: EXE / ZIP
