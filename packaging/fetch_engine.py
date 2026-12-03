@@ -16,8 +16,8 @@ RUNTIMES = {
 # CUDA 12.4 runtime (NVIDIA Turing ve sonrasi; Blackwell/RTX 50xx bu pinle
 # desteklenmez, bk. manifest notu). Kaynak model_indir.CUDA ile ayni pin.
 CUDA_ARCHIVES = [
-    (f'llama-{TAG}-bin-win-cuda-12.4-x64.zip', '1dd1eddb867a7ab8eca08f972ee3e623fb3d52d298d451aacba3cf0393c5eae'),
-    (f'cudart-llama-bin-win-cuda-12.4-x64.zip', '8c79a9b226de4b3cacbf962d0773be79f1e7b75c6af4ded7e32ae1d6'),
+    (f'llama-{TAG}-bin-win-cuda-12.4-x64.zip', '1dd1eddb867a7ab8eca08f972ee3e623fb32d298d4511aacba3cf0f0393c5eae'),
+    (f'cudart-llama-bin-win-cuda-12.4-x64.zip', '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6'),
 ]
 # Blackwell (RTX 50xx) CUDA 12.4 derlemesinde calismaz; pin bilerek sabit.
 CUDA_NOTE = ('CUDA 12.4 derlemesi Turing/Ampere/Ada/Lovelace mimarilerini '
