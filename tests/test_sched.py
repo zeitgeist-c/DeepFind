@@ -10,6 +10,7 @@ Kurallar (kullanici sozlesmesi):
 import datetime as dt
 import os
 import sys
+from uuid import uuid4
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -69,7 +70,7 @@ def test_cihaz_gecikmesi_deterministik_sinirli():
 
 
 def test_otomatik_baslatma_yaz_sil():
-    ad = "DeepFind-Test-0000"
+    ad = f"DeepFind-Test-{uuid4()}"
     sched.autostart_clear(ad)
     assert sched.autostart_get(ad) is None
     sched.autostart_set(ad, "C:\\ornek\\deepfind.exe")
@@ -82,7 +83,7 @@ def test_otomatik_baslatma_yaz_sil():
 
 def test_otomatik_baslatma_guncelle_yalniz_kayit_varsa():
     """Güncelleme yeni klasöre taşıyınca kayıt tazelenir; kapalı kayıt açılmaz."""
-    ad = "DeepFind-Test-0001"
+    ad = f"DeepFind-Test-{uuid4()}"
     sched.autostart_clear(ad)
     # Without a record: untouched, no record created (stays closed).
     assert sched.autostart_guncelle(ad, "C:\\yeni\\deepfind.exe") is False

@@ -10,6 +10,7 @@ import sys
 import threading
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -18,6 +19,12 @@ from deepfind import gom, job_queue as q  # noqa: E402
 from deepfind import vault, migrate as migrate_mod  # noqa: E402
 
 PW = "test-sifresi-12345"
+
+
+@pytest.fixture(autouse=True)
+def stable_system_memory(monkeypatch):
+    """Keep simulated GPU scenarios independent of current host RAM pressure."""
+    monkeypatch.setattr(tune, "sistem_bellek", lambda: {"bos_mb": 8192, "bos_oran": 0.5})
 
 
 def test_esikler_gorunur():
@@ -613,7 +620,15 @@ def test_vram_onbellek_belge_basina_sorgulamaz(monkeypatch):
 
     cikti = b"Available devices:\r\n  Vulkan0: Kart (8176 MiB, 7000 MiB free)\r\n"
     sayac: dict = {}
-    monkeypatch.setattr(_eng.subprocess, "run", _sahte_run_yap(cikti, sayac=sayac))
+    resume = threading.Event()
+    real_probe = _sahte_run_yap(cikti, sayac=sayac)
+
+    def paused_probe(*args, **kwargs):
+        if not resume.wait(10):
+            raise TimeoutError("Test did not release the VRAM probe")
+        return real_probe(*args, **kwargs)
+
+    monkeypatch.setattr(_eng.subprocess, "run", paused_probe)
     import types as _t2
 
     ot = _t2.SimpleNamespace(backend="vulkan", exe="x/llama-server.exe",
@@ -627,9 +642,12 @@ def test_vram_onbellek_belge_basina_sorgulamaz(monkeypatch):
     ot.vram_durumu = _eng.Oturum.vram_durumu.__get__(ot)
     # Ilk cagri bekletmez: arka plan sorgusu baslar, elde henuz yok.
     baslangic = _t.perf_counter()
-    assert ot.vram_bilgi() is None
-    assert _t.perf_counter() - baslangic < 5.0
-    assert ot.vram_durumu() == "bekliyor"
+    try:
+        assert ot.vram_bilgi() is None
+        assert _t.perf_counter() - baslangic < 5.0
+        assert ot.vram_durumu() == "bekliyor"
+    finally:
+        resume.set()
     # Guvenilir sonuc kisa surede gelir; ust uste cagri tek sorgudur.
     son = time_monotonic_sonuc(ot)
     assert son is not None

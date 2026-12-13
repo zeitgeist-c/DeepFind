@@ -6,10 +6,7 @@ import getpass
 import os
 import sys
 
-from . import paths
-from .migration import migrate_vault_filename
-
-DEFAULT_VAULT = str(paths.vault_db())
+from .migration import default_vault_path
 
 
 def _load():
@@ -265,7 +262,7 @@ on a large vault it takes minutes and needs temp disk equal to the vault size.""
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="deepfind")
-    ap.add_argument("--kasa", default=DEFAULT_VAULT)
+    ap.add_argument("--kasa")
     ap.add_argument("--sifre", help="(yok sayilir) eski cagrilarla uyumluluk")
     sub = ap.add_subparsers(dest="komut", required=True)
     sub.add_parser("init", help="Yeni sifresiz kasa kur")
@@ -299,7 +296,8 @@ def main(argv=None) -> int:
     sub.add_parser("tani", help="Tani ciktisi: surumler, sayilar, OCR durumu")
     sub.add_parser("sikistir", help="Kasayi VACUUM ile fiziksel kucult (uygulama kapali iken)")
     args = ap.parse_args(argv)
-    migrate_vault_filename()
+    if args.kasa is None:
+        args.kasa = str(default_vault_path())
     if args.komut == "init":
         return cmd_init(args)
     if args.komut == "tara":

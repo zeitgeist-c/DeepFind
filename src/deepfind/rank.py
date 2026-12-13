@@ -242,20 +242,67 @@ def search_semantic(con, query, year=None, ext=None, limit=50, folder=None,
                 gizlenen=gizlenen,zayif_sadece=zayif_sadece,
                 index_message='' if indexed else 'Bu kapsamda aranabilir içerik vektörü yok. Kaynaklarınızı tarayın.')
 
-def save_search(con, name: str, query: str, year=None, ext=None, folder=None) -> None:
+def browse_filtered(con, *, year=None, ext=None, folder=None, tag=None, limit=50, offset=0):
+    """List indexed documents by metadata without requiring a model."""
+    args = []
+    filters = ["f.index_status NOT IN ('excluded','pending','missing')", "f.source_status='ok'"]
+    if year:
+        filters.append("EXISTS(SELECT 1 FROM file_years y WHERE y.file_id=f.file_id AND y.year=?)")
+        args.append(year)
+    if ext:
+        filters.append("f.ext=?")
+        args.append(ext)
+    if folder:
+        import ntpath
+        needle = ntpath.normcase(ntpath.normpath(folder)).casefold()
+
+        def matches_folder(path):
+            parent = ntpath.normcase(ntpath.dirname(path)).casefold()
+            if ntpath.isabs(needle) or ntpath.splitdrive(needle)[0]:
+                return parent == needle or parent.startswith(needle.rstrip("\\") + "\\")
+            return any(needle in part for part in parent.split("\\"))
+
+        con.create_function("deepfind_matches_folder", 1, matches_folder, deterministic=True)
+        filters.append("deepfind_matches_folder(f.path)")
+    if tag:
+        filters.append("EXISTS(SELECT 1 FROM file_tags t WHERE t.file_id=f.file_id AND t.tag=?)")
+        args.append(tag.strip().lower())
+    offset = max(0, int(offset))
+    limit = max(1, min(200, int(limit)))
+    output = dict(results=[], suggestions=[], has_more=False, offset=offset, filter_only=True)
+    if not args and not folder:
+        return output
+    rows = con.execute(
+        "SELECT f.file_id,f.path,f.name,f.ext,f.index_status,f.error_code FROM files f WHERE "
+        + " AND ".join(filters) + " ORDER BY f.name COLLATE NOCASE, f.path COLLATE NOCASE, f.file_id "
+        "LIMIT ? OFFSET ?", (*args, limit + 1, offset),
+    ).fetchall()
+    output["has_more"] = len(rows) > limit
+    output["results"] = [
+        dict(file_id=fid, path=path, name=name, ext=kind, index_status=status, error_code=error,
+             label="", why=[t("Seçili filtrelerle eşleşiyor")])
+        for fid, path, name, kind, status, error in rows[:limit]
+    ]
+    return output
+
+
+def save_search(con, name: str, query: str, year=None, ext=None, folder=None, tag=None) -> None:
     name = (name or "").strip()
-    if not name or not (query or "").strip():
-        raise ValueError("ad ve sorgu gerekli")
-    con.execute("INSERT INTO saved_searches(name, query, year, ext, folder) VALUES (?,?,?,?,?)"
+    query = (query or "").strip()
+    if not name or not (query or any((year, ext, folder, tag))):
+        raise ValueError(t("Arama adı ve sorgu veya filtre gerekli."))
+    con.execute("INSERT INTO saved_searches(name, query, year, ext, folder, tag) VALUES (?,?,?,?,?,?)"
                 " ON CONFLICT(name) DO UPDATE SET query=excluded.query, year=excluded.year,"
-                " ext=excluded.ext, folder=excluded.folder",
-                (name, query.strip(), year, ext, folder))
+                " ext=excluded.ext, folder=excluded.folder, tag=excluded.tag",
+                (name, query, year, ext, folder, tag))
     con.commit()
 
 
 def saved_searches(con) -> list:
-    return [dict(name=r[0], query=r[1], year=r[2], ext=r[3], folder=r[4]) for r in
-            con.execute("SELECT name, query, year, ext, folder FROM saved_searches ORDER BY name").fetchall()]
+    return [dict(name=name, query=query, year=year, ext=ext, folder=folder,
+                 **({"tag": tag} if tag else {}))
+            for name, query, year, ext, folder, tag in con.execute(
+                "SELECT name, query, year, ext, folder, tag FROM saved_searches ORDER BY name")]
 
 
 def delete_search(con, name: str) -> None:

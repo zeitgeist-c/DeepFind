@@ -23,9 +23,9 @@ MODEL_SHA256 = '2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135
 MODEL_BOYUT = 309855456
 MODEL_URL = ('https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/'
              '58faf90940886df2d62be555c8765d00dac362c5/embeddinggemma-2-Q8_0.gguf')
-BASE = 'https://github.com/ggml-org/llama.cpp/releases/download/b11765/'
+BASE = 'https://github.com/ggml-org/llama.cpp/releases/download/b11972/'
 CUDA = [
- ('llama-b11765-bin-win-cuda-12.4-x64.zip','1dd1eddb867a7ab8eca08f972ee3e623fb32d298d451aacba3cf0f0393c5eae'),
+ ('llama-b11972-bin-win-cuda-12.4-x64.zip','2c8b6e789650f836291e7b1732dc6c11f6b3a1cf86440fc19d14caa2f55237bd'),
  ('cudart-llama-bin-win-cuda-12.4-x64.zip','8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6'),
 ]
 DENEME = 3
@@ -79,6 +79,8 @@ def indir(url, oet, yol, ilerleme=None, cancel=None, deneme=DENEME):
     partial = target.with_suffix(target.suffix + '.part')
     hata = None
     for tur in range(max(1, int(deneme))):
+        if cancel and cancel():
+            raise InterruptedError('İndirme iptal edildi')
         try:
             baslangic = partial.stat().st_size if partial.is_file() else 0
             if baslangic:
@@ -87,7 +89,8 @@ def indir(url, oet, yol, ilerleme=None, cancel=None, deneme=DENEME):
                     kod = yanit.status
                 except Exception:
                     yanit, kod = None, 0
-                if yanit is None or kod != 206:
+                content_range = yanit.headers.get('Content-Range', '') if yanit is not None else ''
+                if kod != 206 or not content_range.startswith(f'bytes {baslangic}-'):
                     try:
                         if yanit is not None: yanit.close()
                     except Exception:
@@ -118,6 +121,8 @@ def indir(url, oet, yol, ilerleme=None, cancel=None, deneme=DENEME):
                     if not block: break
                     out.write(block); done += len(block)
                     if ilerleme: ilerleme(done, toplam)
+            if toplam and done < toplam:
+                raise OSError('Model aktarımı tamamlanmadı.')
             if not oet or _sha256_yoksa(partial) != oet:
                 # Bozuk parca saklanmaz: devam etse yine dogrulamadan gecemez.
                 partial.unlink(missing_ok=True)
@@ -140,8 +145,14 @@ def install_cuda(cancel=None, destination=None):
     target.parent.mkdir(parents=True,exist_ok=True)
     ready = target / 'verified.json'
     if ready.is_file():
-        hashes = json.loads(ready.read_text(encoding='utf-8'))
-        if hashes and all(_sha256_yoksa(target/name)==sha for name,sha in hashes.items()): return target
+        try:
+            hashes = json.loads(ready.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            hashes = None
+        if (isinstance(hashes, dict) and 'llama-server.exe' in hashes
+                and all(isinstance(sha, str) and len(sha) == 64 and name == Path(name).name
+                        and _sha256_yoksa(target / name) == sha for name, sha in hashes.items())):
+            return target
     with tempfile.TemporaryDirectory(prefix='cuda-',dir=target.parent) as temp:
         stage = Path(temp)/'runtime'; stage.mkdir()
         for name,sha in CUDA:

@@ -15,11 +15,13 @@ version is checked. A file failing verification is never executed/installed."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import re
 import shutil
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -69,11 +71,13 @@ def is_newer(candidate: str, current: str) -> bool:
 
 def parse_release(payload: dict, kucuk_izinli: bool = True) -> UpdateInfo:
     """Select a verified installer; ZIP assets are only for older clients."""
+    if not isinstance(payload, dict):
+        raise UpdateError(t("Güncelleme sunucusuna ulaşılamadı."))
     tag = str(payload.get("tag_name") or "")
     version = tag[1:] if tag.startswith("v") else tag
     # The version name enters the file path (Updates/<name>-<version>.exe); only
     # digits+dot accepted, otherwise writes outside the target dir via "../".
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise UpdateError(t("Yayın sürüm etiketi beklenen biçimde değil."))
     parse_version(version)  # reject tags we cannot compare
     # Modern clients always use the installer, including portable -> installed
@@ -85,20 +89,35 @@ def parse_release(payload: dict, kucuk_izinli: bool = True) -> UpdateInfo:
     def priority(asset):
         name = str(asset.get('name',''))
         return 0 if name.endswith('.deepfind') else 1 if name.endswith('.exe') else 2
-    for asset in sorted(payload.get("assets") or [], key=priority):
-        if asset.get("name") not in adaylar:
+    assets = payload.get("assets")
+    if not isinstance(assets, list):
+        assets = []
+    invalid_digest = False
+    for asset in sorted((item for item in assets if isinstance(item, dict)), key=priority):
+        name = asset.get("name")
+        if not isinstance(name, str) or name not in adaylar:
             continue
         digest = str(asset.get("digest") or "")
         if not re.fullmatch(r'(?:sha256:)?[0-9a-fA-F]{64}', digest):
-            raise UpdateError('Yayın SHA-256 doğrulama bilgisi eksik.')
+            invalid_digest = True
+            continue
+        url = asset.get("browser_download_url")
+        try:
+            size = int(asset.get("size") or 0)
+        except (ValueError, TypeError):
+            continue
+        if size < 0 or not isinstance(url, str) or not url.strip():
+            continue
         return UpdateInfo(
             version=version,
-            asset_name=str(asset.get("name")),
-            download_url=str(asset.get("browser_download_url") or ""),
+            asset_name=name,
+            download_url=url,
             sha256=digest.split(":", 1)[1] if ":" in digest else digest,
-            size=int(asset.get("size") or 0),
+            size=size,
             page_url=str(payload.get("html_url") or ""),
         )
+    if invalid_digest:
+        raise UpdateError('Yayın SHA-256 doğrulama bilgisi eksik.')
     raise UpdateError(t("En yeni yayında doğrulanabilir kurulum EXE'si bulunamadı."))
 
 
@@ -136,57 +155,54 @@ def updates_dir() -> Path:
 
 
 def download(info: UpdateInfo, dest: Path, progress=None, cancel=None) -> Path:
-    """Download the asset to dest; the file is never kept unverified in size and SHA-256.
-
-A half-downloaded or tampered package can never become the running program: on
-verification error or cancel the file is deleted. `cancel` is a threading.Event;
-the progress callback polls it."""
-    class Cancelled(Exception):
-        pass
-
-    request = urllib.request.Request(info.download_url,
-                                     headers={"User-Agent": USER_AGENT})
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    """Publish a completed download only after size and SHA-256 verification."""
+    staged = None
     written = 0
     try:
+        if cancel is not None and cancel.is_set():
+            raise UpdateError("cancelled")
+        request = urllib.request.Request(info.download_url, headers={"User-Agent": USER_AGENT})
+        dest.parent.mkdir(parents=True, exist_ok=True)
         with urllib.request.urlopen(request, timeout=60) as response:
-            total = int(response.headers.get("Content-Length") or info.size)
-            with dest.open("wb") as out:
-                try:
-                    while True:
-                        chunk = response.read(1024 * 256)
-                        if not chunk:
-                            break
-                        out.write(chunk)
-                        written += len(chunk)
-                        if progress:
-                            progress(written, total)
-                        if cancel is not None and cancel.is_set():
-                            raise Cancelled()
-                except Cancelled:
-                    pass
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        dest.unlink(missing_ok=True)
-        raise UpdateError(t("Güncelleme indirmesi kesintiye uğradı.")) from exc
-    if cancel is not None and cancel.is_set():
-        dest.unlink(missing_ok=True)
-        raise UpdateError("cancelled")
-    if info.size and written != info.size:
-        dest.unlink(missing_ok=True)
-        raise UpdateError(t("İndirme, dosya tamamlanmadan bitti."))
-    if info.sha256:
-        actual = _sha256_of(dest)
-        if actual.lower() != info.sha256.lower():
-            dest.unlink(missing_ok=True)
+            try:
+                total = info.size or int(response.headers.get("Content-Length") or 0)
+            except ValueError:
+                total = 0
+            with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name + ".",
+                                             suffix=".part", delete=False) as out:
+                staged = Path(out.name)
+                digest = hashlib.sha256()
+                while chunk := response.read(1024 * 256):
+                    if cancel is not None and cancel.is_set():
+                        raise UpdateError("cancelled")
+                    written += len(chunk)
+                    if info.size and written > info.size:
+                        raise UpdateError(t("İndirilen dosyanın özeti tutmuyor."))
+                    out.write(chunk)
+                    digest.update(chunk)
+                    if progress:
+                        progress(written, total)
+        if cancel is not None and cancel.is_set():
+            raise UpdateError("cancelled")
+        if info.size and written != info.size:
+            raise UpdateError(t("İndirme, dosya tamamlanmadan bitti."))
+        if info.sha256 and digest.hexdigest() != info.sha256.lower():
             raise UpdateError(t("İndirilen dosyanın özeti tutmuyor."))
+        staged.replace(dest)
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise UpdateError(t("Güncelleme indirmesi kesintiye uğradı.")) from exc
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
     return dest
 
 
-def _zip_guvenli_mi(archive: zipfile.ZipFile) -> bool:
-    """Zip Slip: no member may escape the target tree."""
+def _zip_guvenli_mi(archive: zipfile.ZipFile, root_name: str) -> bool:
+    """Every member must belong to the versioned package folder."""
     for uye in archive.infolist():
         ad = Path(uye.filename)
-        if ad.is_absolute() or ad.drive or ".." in ad.parts:
+        if (ad.is_absolute() or ad.drive or ".." in ad.parts
+                or not ad.parts or ad.parts[0] != root_name):
             return False
     return True
 
@@ -198,34 +214,35 @@ When any step fails, the half-opened folder dies too:
 no unverified package stays on disk."""
     zip_path = Path(zip_path)
     hedef_ust = Path(hedef_ust)
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", beklenen_surum):
+        raise UpdateError(t("Yayın sürüm etiketi beklenen biçimde değil."))
     kok = hedef_ust / _KLASOR_KALIBI.format(s=beklenen_surum)
-    if kok.exists():
-        shutil.rmtree(kok)
     try:
-        with zipfile.ZipFile(zip_path) as archive:
-            if not _zip_guvenli_mi(archive):
-                raise UpdateError(t("Paket beklenmeyen dosya yolları içeriyor."))
-            archive.extractall(hedef_ust)
-        if not kok.is_dir():
-            raise UpdateError(t("Paket yapısı beklenenden farklı."))
-        exe = kok / f"{kok.name}.exe"
-        if not exe.is_file():
-            raise UpdateError(t("Paket içinde uygulama dosyası bulunamadı."))
-        if not (kok / "_internal").is_dir():
-            raise UpdateError(t("Paket eksik görünüyor."))
-        manifest_yolu = kok / "manifest.json"
-        try:
-            manifest = json.loads(manifest_yolu.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise UpdateError(t("Paket sürüm bilgisi okunamadı.")) from exc
-        if manifest.get("program") != PROGRAM or manifest.get("version") != beklenen_surum:
-            raise UpdateError(t("Paket sürüm bilgisi beklenenden farklı."))
+        hedef_ust.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=hedef_ust, prefix=".extract-") as directory:
+            candidate = Path(directory) / kok.name
+            with zipfile.ZipFile(zip_path) as archive:
+                if not _zip_guvenli_mi(archive, kok.name):
+                    raise UpdateError(t("Paket beklenmeyen dosya yolları içeriyor."))
+                archive.extractall(directory)
+            if not candidate.is_dir():
+                raise UpdateError(t("Paket yapısı beklenenden farklı."))
+            if not (candidate / f"{kok.name}.exe").is_file():
+                raise UpdateError(t("Paket içinde uygulama dosyası bulunamadı."))
+            if not (candidate / "_internal").is_dir():
+                raise UpdateError(t("Paket eksik görünüyor."))
+            try:
+                manifest = json.loads((candidate / "manifest.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise UpdateError(t("Paket sürüm bilgisi okunamadı.")) from exc
+            if (not isinstance(manifest, dict) or manifest.get("program") != PROGRAM
+                    or manifest.get("version") != beklenen_surum):
+                raise UpdateError(t("Paket sürüm bilgisi beklenenden farklı."))
+            if kok.exists():
+                shutil.rmtree(kok)
+            candidate.rename(kok)
         return kok
-    except UpdateError:
-        shutil.rmtree(kok, ignore_errors=True)
-        raise
-    except (zipfile.BadZipFile, OSError) as exc:
-        shutil.rmtree(kok, ignore_errors=True)
+    except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
         raise UpdateError(t("Paket açılamadı.")) from exc
 
 
@@ -289,7 +306,7 @@ def prepare_incremental(info, directory, progress=None, cancel=None):
     download(info, archive, progress=progress, cancel=cancel)
     target = directory / f'DeepFind-{info.version}.exe'
     try:
-        with zipfile.ZipFile(archive) as z:
+        with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory(dir=directory) as folder:
             installer = f'DeepFind-{info.version}.exe'
             if len(z.infolist()) != 2 or set(z.namelist()) != {installer, 'manifest.json'}:
                 raise UpdateError('Güncelleme paketi beklenmeyen dosyalar içeriyor.')
@@ -298,14 +315,15 @@ def prepare_incremental(info, directory, progress=None, cancel=None):
             meta = json.loads(z.read('manifest.json'))
             if meta != {'program':PROGRAM, 'version':info.version, 'model_sha256':MODEL_SHA256}:
                 raise UpdateError('Güncelleme modeli/sürümü uyuşmuyor; tam kurulum gerekli.')
-            with z.open(installer) as source, target.open('wb') as out:
+            staged = Path(folder) / installer
+            with z.open(installer) as source, staged.open('wb') as out:
                 shutil.copyfileobj(source, out, 1024*1024)
-        if windows_file_version(target) != parse_version(info.version):
-            raise UpdateError('Kurulum sürümü uyuşmuyor.')
+            if windows_file_version(staged) != parse_version(info.version):
+                raise UpdateError('Kurulum sürümü uyuşmuyor.')
+            staged.replace(target)
         return target
-    except Exception:
-        target.unlink(missing_ok=True)
-        raise
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        raise UpdateError(t("Paket açılamadı.")) from exc
     finally:
         archive.unlink(missing_ok=True)
 
@@ -397,7 +415,7 @@ take this path (a ZIP cannot install); they go through spawn_installer."""
         'del "%~f0"',
         "endlocal",
     ]
-    betik.write_text("\r\n".join(satirlar), encoding="utf-8")
+    betik.write_text("\r\n".join(satirlar), encoding="utf-8", newline="")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(["cmd", "/c", str(betik)], creationflags=flags,
                      cwd=str(betik.parent), close_fds=True)

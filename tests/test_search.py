@@ -94,6 +94,17 @@ def test_gecmis_limit(tmp_path):
     con.close()
 
 
+def test_history_keeps_newest_searches_when_timestamps_tie(tmp_path, monkeypatch):
+    con, _db = _kasa(tmp_path)
+    monkeypatch.setattr(history.time, "time_ns", lambda: 1_800_000_000_000_000_000)
+    try:
+        for i in range(25):
+            history.save(con, f"sorgu {i}")
+        assert [row[1] for row in history.list_all(con)] == [f"sorgu {i}" for i in range(24, 4, -1)]
+    finally:
+        con.close()
+
+
 def test_dup01_ilk64k_ayri_grup(tmp_path):
     kok = str(tmp_path / "arsiv")
     os.makedirs(kok)

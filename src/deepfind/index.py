@@ -55,6 +55,8 @@ def index_entry(con, entry: Entry, res: ExtractResult, context: str = "") -> int
                 " ON CONFLICT(file_id, year) DO NOTHING",
                 (file_id, y, "name", entry.name),
             )
+        from . import identifiers
+        identifiers.refresh(con, file_id)
         con.execute("COMMIT")
         return file_id
     except Exception:

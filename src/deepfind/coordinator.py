@@ -10,8 +10,10 @@ from . import extract as ex
 from . import gom as gom_mod
 from . import normalize as nz
 from . import ocr as ocr_mod
+from . import ocr_review
 from . import job_queue as q
 from . import scan as scan_mod
+from . import scan_summary
 from .migrate import EXTRACTOR_VERSION
 from . import migrate
 from .theme import t
@@ -86,7 +88,7 @@ def _stat_sig(path: str):
 def ensure_file(con, entry, *, commit=True) -> int:
     con.execute(
         "INSERT INTO files(path, name, ext, size, mtime_ns) VALUES (?, ?, ?, ?, ?)"
-        " ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns",
+        " ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns, source_status='ok'",
         (entry.path, entry.name, entry.ext, entry.size, entry.mtime_ns),
     )
     if commit:
@@ -101,13 +103,19 @@ def active_signature(con, file_id: int) -> str | None:
     return r[0] if r else None
 
 
+def _discard_previous_work(con, file_id: int, signature: str) -> None:
+    con.execute("DELETE FROM jobs WHERE file_id=? AND signature<>?", (file_id, signature))
+    con.execute("DELETE FROM extraction_stage WHERE file_id=? AND signature<>?", (file_id, signature))
+
+
 def note_discovered(con, entry, *, commit=True) -> str:
     """Kesif sonucu: 'queued' | 'skipped'. Idempotent: bitmis imza tekrar kuyruga girmez.
     commit=False ile cagiran toplu commit yapar (kesif dongusu); tekil kullanimda True."""
-    fid = ensure_file(con, entry, commit=commit)
+    fid = ensure_file(con, entry, commit=False)
     con.execute("CREATE TABLE IF NOT EXISTS scan_selected(file_id INTEGER PRIMARY KEY)")
     con.execute("INSERT OR IGNORE INTO scan_selected VALUES (?)", (fid,))
     sig = q.signature_of(entry.size, entry.mtime_ns)
+    _discard_previous_work(con, fid, sig)
     status = con.execute("SELECT index_status FROM files WHERE file_id=?", (fid,)).fetchone()[0]
     if active_signature(con, fid) != sig or status in ("missing", "excluded"):
         con.execute("UPDATE files SET index_status=CASE WHEN EXISTS(SELECT 1 FROM segments s WHERE s.file_id=files.file_id) THEN 'partial' ELSE 'pending' END,error_code='REINDEX_PENDING' WHERE file_id=?", (fid,))
@@ -128,23 +136,6 @@ def find_resumable_run(con, root: str):
         " AND COALESCE(result, '') <> 'manifest'"
         " ORDER BY run_id DESC LIMIT 1", (root,)).fetchone()
     return row[0] if row else None
-
-
-def buda_secim_disini(con, aktif: set) -> None:
-    """Devam eden turda kapatilmis turun eski secimini ele.
-
-    Bekleyen isler silinmez (tur yeniden acilinca islenir); yalniz bu turun
-    seciminden cikarilir, eski indeks satirlarina dokunulmaz.
-    """
-    if not aktif:
-        con.execute("DELETE FROM scan_selected")
-    else:
-        marks = ",".join("?" * len(aktif))
-        con.execute(
-            "DELETE FROM scan_selected WHERE file_id IN "
-            f"(SELECT file_id FROM files WHERE ext IS NOT NULL AND lower(ext) NOT IN ({marks}))",
-            tuple(sorted(aktif)))
-    con.commit()
 
 
 def apply_tag_rules(con, file_id: int, name: str, text: str = "") -> set:
@@ -169,12 +160,6 @@ def apply_tag_rules(con, file_id: int, name: str, text: str = "") -> set:
             rank_mod.set_tag(con, file_id, r["tag"], auto=1)
             eklenen.add(r["tag"])
     return eklenen
-
-
-def completed_dirs(con, run_id: int) -> set:
-    """Bu run'da kesfi bitmis klasorler."""
-    return {r[0] for r in con.execute(
-        "SELECT dir FROM scan_scopes WHERE run_id=? AND complete=1", (run_id,))}
 
 
 def build_manifest(con, root: str) -> tuple:
@@ -259,6 +244,8 @@ def write_revision(con, file_id: int, sig: str, res: ex.ExtractResult,
             "UPDATE files SET index_status=?, error_code=? WHERE file_id=?",
             (res.status, res.error_code, file_id),
         )
+        from . import identifiers
+        identifiers.refresh(con, file_id)
         con.execute("COMMIT")
     except Exception:
         con.execute("ROLLBACK")
@@ -282,6 +269,17 @@ def _context_for(path: str, root: str) -> str:
     return " / ".join(parts[-2:])
 
 
+def _queue_changed_file(con, file_id: int, stat_signature) -> None:
+    signature = q.signature_of(*stat_signature)
+    con.execute("UPDATE files SET size=?, mtime_ns=?, source_status='ok', "
+                "index_status=CASE WHEN EXISTS(SELECT 1 FROM segments s WHERE s.file_id=files.file_id) "
+                "THEN 'partial' ELSE 'pending' END, error_code='REINDEX_PENDING' WHERE file_id=?",
+                (*stat_signature, file_id))
+    q.enqueue(con, file_id, signature)
+    _discard_previous_work(con, file_id, signature)
+    con.commit()
+
+
 def _process_job(con, job: dict, rules: list, vault_dir: str, root: str, stop=None, guarded=False) -> str:
     fid, sig = job["file_id"], job["signature"]
     row = con.execute("SELECT path, ext FROM files WHERE file_id=?", (fid,)).fetchone()
@@ -296,23 +294,17 @@ def _process_job(con, job: dict, rules: list, vault_dir: str, root: str, stop=No
         return "excluded"
     st = _stat_sig(path)
     if st is None:
-        con.execute("UPDATE files SET source_status='offline',error_code='SOURCE_OFFLINE' WHERE file_id=?",(fid,)); con.commit()
-        q.fail(con, job["job_id"], "SOURCE_OFFLINE")
+        con.execute("UPDATE files SET source_status='offline',error_code='SOURCE_OFFLINE' WHERE file_id=?", (fid,))
+        q.defer(con, job["job_id"], DEFER_SEC, "SOURCE_OFFLINE")
         return "offline"
     size, mtime = st
     if time.time_ns() - mtime < STABLE_NS:
-        con.execute(
-            "UPDATE jobs SET not_before=?, error_code='FILE_UNSTABLE' WHERE job_id=?",
-            (q.now() + DEFER_SEC, job["job_id"]),
-        )
-        con.commit()
+        q.defer(con, job["job_id"], DEFER_SEC, "FILE_UNSTABLE")
         return "unstable"
     cur_sig = q.signature_of(size, mtime)
-    if cur_sig!=sig:
-        q.enqueue(con,fid,cur_sig)
-        con.execute('DELETE FROM extraction_stage WHERE file_id=? AND signature=?',(fid,sig))
-        con.commit(); q.complete(con,job['job_id'])
-        return 'changed'
+    if cur_sig != sig:
+        _queue_changed_file(con, fid, st)
+        return "changed"
     cursor = con.execute('SELECT cursor FROM jobs WHERE job_id=?',(job['job_id'],)).fetchone()[0]
     if guarded:
         from .workers import run_work
@@ -320,14 +312,13 @@ def _process_job(con, job: dict, rules: list, vault_dir: str, root: str, stop=No
     else:
         res = ex.extract_window(path, ext, size, cursor)
     st2 = _stat_sig(path)
-    if st2 is None or st2 != (size, mtime):
-        # SCN-03: okuma sirasinda degisti -> karisik cikti aktif yapilmaz
-        nsig = q.signature_of(*st2) if st2 else cur_sig
-        con.execute("UPDATE files SET size=?, mtime_ns=? WHERE file_id=?",
-                    (st2[0] if st2 else size, st2[1] if st2 else mtime, fid))
-        q.enqueue(con, fid, nsig)
-        con.commit()
-        q.complete(con, job["job_id"])
+    if st2 is None:
+        con.execute("UPDATE files SET source_status='offline',error_code='SOURCE_OFFLINE' WHERE file_id=?", (fid,))
+        q.defer(con, job["job_id"], DEFER_SEC, "SOURCE_OFFLINE")
+        return "offline"
+    if st2 != st:
+        # Never publish a mixed extraction when the source changed during the read.
+        _queue_changed_file(con, fid, st2)
         return "changed"
     previous=con.execute('SELECT 1 FROM segments WHERE file_id=? AND kind NOT IN (\'name_only\',\'context\') LIMIT 1',(fid,)).fetchone()
     if res.status not in ('ok','partial') or (res.status=='partial' and not res.segments):
@@ -373,12 +364,13 @@ def _process_job(con, job: dict, rules: list, vault_dir: str, root: str, stop=No
 
 
 def _process_ocr_job(con, job: dict, vault_dir: str, stop=None, guarded=False, session=None,
-                     progress=None) -> str:
+                     progress=None, *, selected_page=None) -> str:
     """Agir OCR fazi: ince sayfalari oku, ayni revizyona ocr_page segmentleri ekle.
 
     session: guarded modda tarama turu boyunca yeniden kullanilan isci (motoru
     bir kez yukler); None ise taze surec acilir."""
     fid, sig = job["file_id"], job["signature"]
+    manual = job["kind"] == ocr_review.RETRY_KIND
     if active_signature(con, fid) != sig:
         q.complete(con, job["job_id"])  # eski surum; yeni extract isi gecerli
         return "stale"
@@ -393,18 +385,28 @@ def _process_ocr_job(con, job: dict, vault_dir: str, stop=None, guarded=False, s
         q.complete(con, job["job_id"])
         return "gone"
     rev_id = rev[0]
-    thin = [(r[0], r[1]) for r in con.execute(
-        "SELECT DISTINCT page, raw_text FROM segments WHERE file_id=? AND kind IN ('pdf_page','image_page') AND page NOT IN (SELECT page FROM ocr_coverage WHERE file_id=? AND rev_id=?)",
-        (fid,fid,rev_id)).fetchall() if ocr_mod.needs_ocr(r[1])]
-    if not thin:
-        q.complete(con, job["job_id"])
+    if manual:
+        pages = ocr_review.requested_pages(con, job["job_id"], rev_id, selected_page)
+    else:
+        pages = _pending_ocr_pages(con, fid, rev_id)
+    if not pages:
+        if selected_page is None:
+            q.complete(con, job["job_id"])
+        else:
+            q.defer(con, job["job_id"], 0, "OCR_INCOMPLETE")
         return "noop"
-    if not ocr_mod.ram_allows():
-        con.execute("UPDATE jobs SET not_before=?, error_code='MEMORY_LIMIT' WHERE job_id=?",
-                    (q.now() + DEFER_SEC, job["job_id"]))
-        con.commit()
+    st = _stat_sig(path)
+    if st is None:
+        q.defer(con, job["job_id"], DEFER_SEC, "SOURCE_OFFLINE")
         return "deferred"
-    pages_0 = sorted({p - 1 for p, _t in thin if p})[:20]
+    if q.signature_of(*st) != sig:
+        _queue_changed_file(con, fid, st)
+        return "stale"
+    if not ocr_mod.ram_allows():
+        q.defer(con, job["job_id"], DEFER_SEC, "MEMORY_LIMIT")
+        return "deferred"
+    pages = pages[:20]
+    pages_0 = [page - 1 for page in pages]
     if ext != '.pdf':
         if guarded:
             if session is not None:
@@ -431,57 +433,120 @@ def _process_ocr_job(con, job: dict, vault_dir: str, stop=None, guarded=False, s
                                     progress=progress)
     else:
         results = ocr_mod.ocr_document(path, pages_0)
+    if stop and stop():
+        raise InterruptedError
     st = _stat_sig(path)
-    if st is None or q.signature_of(*st) != sig:
-        q.complete(con, job["job_id"])
+    if st is None:
+        q.defer(con, job["job_id"], DEFER_SEC, "SOURCE_OFFLINE")
+        return "deferred"
+    if q.signature_of(*st) != sig:
+        _queue_changed_file(con, fid, st)
         return "stale"
     if results and any(r.method in ("deferred", "unavailable") for r in results):
-        con.execute("UPDATE jobs SET status='pending',not_before=?,error_code=? WHERE job_id=?",
-                    (q.now() + DEFER_SEC, results[0].error_code or "MODEL_MISSING", job["job_id"]))
-        con.execute("UPDATE files SET index_status='partial',error_code=? WHERE file_id=?",
-                    (results[0].error_code or "MODEL_MISSING", fid))
-        con.commit()
+        failed = next(r for r in results if r.method in ("deferred", "unavailable"))
+        reason = failed.error_code or "MODEL_MISSING"
+        if not manual:
+            con.execute("UPDATE files SET index_status='partial',error_code=? WHERE file_id=?",
+                        (reason, fid))
+        q.defer(con, job["job_id"], DEFER_SEC, reason)
         return "deferred"
+    if len(results) != len(pages) or {result.page for result in results} != set(pages):
+        return q.fail(con, job["job_id"], "OCR_INCOMPLETE")
+    return _publish_ocr(con, job, rev_id, path, results, manual, selected_page)
+
+
+def _pending_ocr_pages(con, file_id, rev_id):
+    rows = con.execute(
+        "SELECT DISTINCT page, raw_text FROM segments s WHERE file_id=? AND rev_id=? "
+        "AND page>0 AND kind IN ('pdf_page','image_page') AND NOT EXISTS "
+        "(SELECT 1 FROM ocr_coverage c WHERE c.file_id=s.file_id AND c.rev_id=s.rev_id AND c.page=s.page)",
+        (file_id, rev_id),
+    )
+    return sorted({page for page, raw in rows if ocr_mod.needs_ocr(raw)})
+
+
+def _publish_ocr(con, job, rev_id, path, results, manual, selected_page):
+    """Publish coverage and usable text atomically for this revision only."""
+    fid, jid, signature = job["file_id"], job["job_id"], job["signature"]
     con.execute("BEGIN IMMEDIATE")
     try:
+        current = con.execute(
+            "SELECT 1 FROM file_revisions r JOIN files f USING(file_id) "
+            "WHERE r.rev_id=? AND r.active=1 AND f.index_status<>'excluded' AND f.path=?",
+            (rev_id, path),
+        ).fetchone()
+        if not current or exc.is_excluded(path, exc.list_rules(con)):
+            con.execute("DELETE FROM jobs WHERE job_id=?", (jid,))
+            con.commit()
+            return "stale"
+        changed = False
+        low_quality = False
         for r in results:
-            if r.method in ("deferred", "unavailable"):
-                continue  # klasik metin aramasi surer; dosya basarisiz sayilmaz
-            con.execute('INSERT OR REPLACE INTO ocr_coverage VALUES (?,?,?,?,?)',(fid,rev_id,r.page,r.method,r.error_code))
-            # ayni sayfanin eski OCR metni vardiysa (motor degisimi/yeniden deneme)
-            # once sil: iki kopya segment aramada duplication yaratir
-            con.execute("DELETE FROM segments WHERE file_id=? AND rev_id=? AND kind='ocr_page' AND page=?",
-                        (fid, rev_id, r.page))
-            if r.words == 0 or not r.text.strip():
-                continue
             raw = r.text.strip()
-            con.execute(
-                "INSERT INTO segments(file_id, rev_id, kind, page, label, raw_text,"
-                " method, confidence) VALUES (?,?,?,?,?,?,?,?)",
-                (fid, rev_id, "ocr_page", r.page, f"Sayfa {r.page} (OCR)",
-                 raw, r.method, round(r.mean_conf, 1)),
+            usable = r.method == "blank" or (
+                r.method != "low" and not r.error_code and r.words and raw and r.mean_conf >= 40
             )
-        con.execute("COMMIT")
-    except Exception:
-        try:
-            con.execute("ROLLBACK")
-        except Exception:
-            pass
-        return q.fail(con, job["job_id"], "CORRUPT_DOCUMENT")
-    if any(r.error_code or r.method=='low' or (r.words and r.mean_conf<40) for r in results):
-        con.execute("UPDATE files SET index_status='partial',error_code='OCR_LOW_QUALITY' WHERE file_id=?",(fid,)); con.commit()
-    if len({p for p,_ in thin})>len(pages_0):
-        con.execute("UPDATE jobs SET status='pending',lease_until=0 WHERE job_id=?",(job['job_id'],)); con.commit()
-        return 'continuing'
-    previous_low=con.execute("SELECT 1 FROM ocr_coverage WHERE file_id=? AND rev_id=? AND (outcome='low' OR error_code IS NOT NULL) LIMIT 1",(fid,rev_id)).fetchone()
-    if not previous_low and results and all(r.method=='blank' or (r.words and not r.error_code and r.mean_conf>=40) for r in results):
-        con.execute("UPDATE files SET index_status='ok',error_code=NULL WHERE file_id=? AND error_code IN ('OCR_PENDING','OCR_LOW_QUALITY')",(fid,)); con.commit()
-    # Tum sayfalar timeout/unavailable ise retry; aksi halde tamamla
-    q.complete(con, job["job_id"])
-    if gom_mod.model_var_mi():
-        q.enqueue(con, fid, sig, kind="embed")
+            low_quality |= not usable
+            outcome = r.method if usable else "low"
+            reason = (r.error_code or "OCR_LOW_QUALITY") if not usable else None
+            con.execute("INSERT OR REPLACE INTO ocr_coverage VALUES (?,?,?,?,?)",
+                        (fid, rev_id, r.page, outcome, reason))
+            if manual:
+                con.execute("DELETE FROM ocr_retry_pages WHERE job_id=? AND page=?", (jid, r.page))
+            if not usable and (manual or con.execute(
+                "SELECT 1 FROM segments WHERE file_id=? AND rev_id=? AND kind='ocr_page' AND page=?",
+                (fid, rev_id, r.page),
+            ).fetchone()):
+                continue
+            removed = con.execute(
+                "DELETE FROM segments WHERE file_id=? AND rev_id=? AND kind='ocr_page' AND page=?",
+                (fid, rev_id, r.page),
+            )
+            changed |= bool(removed.rowcount)
+            if r.words and raw and r.method != "blank":
+                con.execute(
+                    "INSERT INTO segments(file_id, rev_id, kind, page, label, raw_text,"
+                    " method, confidence) VALUES (?,?,?,?,?,?,?,?)",
+                    (fid, rev_id, "ocr_page", r.page, f"Sayfa {r.page} (OCR)",
+                     raw, r.method, round(r.mean_conf, 1)),
+                )
+                changed = True
+        if changed:
+            from . import identifiers
+
+            identifiers.refresh(con, fid)
+            if gom_mod.model_var_mi():
+                q.enqueue(con, fid, signature, kind="embed")
+
+        remaining = (ocr_review.requested_pages(con, jid, rev_id) if manual
+                     else _pending_ocr_pages(con, fid, rev_id))
+        previous_low = con.execute(
+            "SELECT 1 FROM ocr_coverage WHERE file_id=? AND rev_id=? "
+            "AND (outcome='low' OR error_code IS NOT NULL) LIMIT 1",
+            (fid, rev_id),
+        ).fetchone()
+        if previous_low:
+            con.execute("UPDATE files SET index_status='partial',error_code='OCR_LOW_QUALITY' WHERE file_id=?", (fid,))
+        elif not remaining and (not manual or not _pending_ocr_pages(con, fid, rev_id)):
+            con.execute(
+                "UPDATE files SET index_status='ok',error_code=NULL WHERE file_id=? "
+                "AND error_code IN ('OCR_PENDING','OCR_LOW_QUALITY','MODEL_MISSING','ENGINE_UNAVAILABLE')",
+                (fid,),
+            )
+        if remaining:
+            con.execute("UPDATE jobs SET status='pending',lease_until=0 WHERE job_id=?", (jid,))
+        else:
+            con.execute("DELETE FROM jobs WHERE job_id=?", (jid,))
         con.commit()
-    return "done"
+    except InterruptedError:
+        con.rollback()
+        raise
+    except Exception:
+        con.rollback()
+        return q.fail(con, job["job_id"], "CORRUPT_DOCUMENT")
+    if remaining and selected_page is None:
+        return "continuing"
+    return "partial" if manual and low_quality else "done"
 
 
 def _sebep_yardim(kod):
@@ -576,12 +641,13 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
             ).lastrowid
             con.execute("DELETE FROM scan_selected")
             con.commit()
-        # Yarim kalan turun eski secimi yeni tur sinirini asamaz.
-        buda_secim_disini(con, aktif)
-        if fresh_inventory:
+        if not prepared or fresh_inventory:
+            # Re-enumerate on resume. Parent timestamps do not track changes
+            # to existing files or events inside a descendant directory.
             con.execute('DELETE FROM scan_selected')
             con.execute('DELETE FROM scan_manifest WHERE run_id=?', (run_id,))
             con.execute('DELETE FROM scan_scopes WHERE run_id=?', (run_id,))
+            con.execute('DELETE FROM scan_errors WHERE run_id=?', (run_id,))
             con.commit()
         q.recover_running(con)
         rules = exc.list_rules(con)
@@ -660,19 +726,22 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
         def quota_full():
             return limit is not None and (stats["done"] + stats["ocr_done"]) >= limit
 
-        def phase(key, kind):
-            nonlocal phase_kind, phase_seen
-            phase_kind, phase_seen = kind, set()
+        def phase(key, *kinds):
+            nonlocal phase_kinds, phase_marks, phase_seen
+            phase_kinds, phase_seen = kinds, set()
+            phase_marks = ",".join("?" for _ in kinds)
             stats.update(phase_key=key, phase_done=0, phase_total=con.execute(
-                "SELECT count(DISTINCT file_id) FROM jobs WHERE kind=? AND status IN ('pending','running') "
-                "AND file_id IN (SELECT file_id FROM scan_selected)", (kind,)).fetchone()[0])
+                f"SELECT count(DISTINCT file_id) FROM jobs WHERE kind IN ({phase_marks}) "
+                "AND status IN ('pending','running') AND file_id IN (SELECT file_id FROM scan_selected)",
+                kinds,
+            ).fetchone()[0])
 
-        phase_kind, phase_seen = '', set()
+        phase_kinds, phase_marks, phase_seen = (), "", set()
 
         def phase_finished(file_id):
-            continuing = con.execute("SELECT 1 FROM jobs WHERE file_id=? AND kind=? AND "
+            continuing = con.execute(f"SELECT 1 FROM jobs WHERE file_id=? AND kind IN ({phase_marks}) AND "
                 "(status='running' OR (status='pending' AND not_before<=?)) LIMIT 1",
-                (file_id,phase_kind,q.now())).fetchone()
+                (file_id, *phase_kinds, q.now())).fetchone()
             if not continuing: phase_seen.add(file_id)
             stats['phase_done'] = len(phase_seen)
 
@@ -714,22 +783,12 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
 
         if not prepared:
             # --- kesif (lazy, dizin bazinda kapsam) ---
-            run_started = con.execute(
-                "SELECT started_at FROM scan_runs WHERE run_id=?", (run_id,)).fetchone()[0] or 0
-            done_dirs = completed_dirs(con, run_id)
             stack = [os.path.abspath(root)]
             while stack:
                 if stop and stop():
+                    all_complete = False
                     break
                 cur = stack.pop()
-                if cur in done_dirs and not fresh_inventory:
-                    # Bitmis ve run baslangic saniyesinden eski klasore tekrar girilmez;
-                    # ayni/ileri saniyede degismis klasor normal gezilir (yeni dosya kacmaz).
-                    try:
-                        if os.stat(cur).st_mtime_ns // 1_000_000_000 < run_started:
-                            continue
-                    except OSError:
-                        pass
                 report(t("Klasörler keşfediliyor"), cur)
                 dir_ok = True
                 try:
@@ -751,7 +810,7 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
                         if exc.is_excluded(e.path, rules):
                             stats["skipped"] += 1
                             continue
-                        if e.stat(follow_symlinks=False).st_file_attributes & 0x400:
+                        if scan_mod._tasma_mi(e):
                             continue  # Windows junction/reparse point izlenmez.
                         if e.is_dir(follow_symlinks=False):
                             if e.name in scan_mod.SKIP_DIRS or e.name.startswith("~$"):
@@ -786,6 +845,8 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
                 else:
                     all_complete = False
                 con.commit()
+            scan_summary.capture_inventory(con, run_id, absroot, aktif, rules, all_complete)
+            con.commit()
         stats.update(run_id=run_id, scope_complete=all_complete, inventory_complete=all_complete, documents_total=stats['found'])
         if inventory_only:
             stats['result'] = 'cancelled' if stop and stop() else 'partial'
@@ -816,21 +877,22 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
             except Exception:
                 return None
 
-        phase('ocr','ocr')
+        ocr_kinds = ("ocr", ocr_review.RETRY_KIND)
+        phase("ocr", *ocr_kinds)
         while True:
             if stop and stop():
                 stats["result"] = "cancelled"
                 break
             if quota_full():
                 break
-            job = q.claim(con, ("ocr",), scoped=True)
+            job = q.claim(con, ocr_kinds, scoped=True)
             if not job:
                 break
             if guarded and ocr_session is None:
                 ocr_session = _taze_ocr_oturumu()
             path = con.execute("SELECT path FROM files WHERE file_id=?", (job["file_id"],)).fetchone()[0]
             report("OCR ile metin okunuyor", path, force=True)
-            def page_progress(page, finished):
+            def page_progress(page, finished, path=path):
                 if progress:
                     emit_progress(progress, ocr_page=page, ocr_page_finished=finished,
                                   path=path, timestamp=time.time())
@@ -851,7 +913,7 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
                     ocr_session = _taze_ocr_oturumu()  # suruolen olmus olabilir; yenile
             stats["ocr_done"] += 1 if r == "done" else 0
             stats["ocr_deferred"] += 1 if r == "deferred" else 0
-            if r in ("retry", "dead"):
+            if r in ("retry", "dead", "partial"):
                 stats["ocr_failed"] += 1
             phase_finished(job['file_id'])
             documents.refresh(job['file_id'])
@@ -1064,7 +1126,10 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
             report(t("Kopya doğrulaması tamamlanamadı"), root, type(error).__name__, force=True)
         # --- kayip dosya: yalniz tam kapsamda ---
         # Kapali turdeki onceki belgeler korunur: ne silinir, ne kayip sayilir.
-        if all_complete and not (stop and stop()):
+        cancelled = bool(stop and stop())
+        if cancelled:
+            stats["result"] = "cancelled"
+        if all_complete and not cancelled:
             rows = con.execute("SELECT file_id, path, ext FROM files").fetchall()
             for fid, p, fext in rows:
                 if (fext or "").lower() not in aktif:
@@ -1098,5 +1163,6 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
         else:
             con.execute("UPDATE scan_runs SET finished_at=?, result=? WHERE run_id=?",
                         (int(time.time()), stats["result"], run_id))
+        scan_summary.finalize(con, run_id, stats["result"])
         con.commit()
     return stats

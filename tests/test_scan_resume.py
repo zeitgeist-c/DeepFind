@@ -23,6 +23,35 @@ def _entry(path, size=10, mtime_ns=1000):
     return Entry(path, name, os.path.splitext(name)[1].lower(), size, mtime_ns)
 
 
+def test_new_revision_drops_permanent_jobs_for_old_signature():
+    con = database()
+    try:
+        path = "C:/docs/sample.pdf"
+        C.note_discovered(con, _entry(path))
+        con.execute("UPDATE jobs SET status='dead'")
+        con.commit()
+        C.note_discovered(con, _entry(path, size=20))
+        assert con.execute("SELECT signature, status FROM jobs").fetchall() == [
+            (q.signature_of(20, 1000), "pending"),
+        ]
+    finally:
+        con.close()
+
+
+def test_deferred_job_releases_lease_without_losing_attempts(monkeypatch):
+    con = database()
+    try:
+        C.note_discovered(con, _entry("C:/docs/sample.pdf"))
+        monkeypatch.setattr(q, "now", lambda: 1000)
+        job = q.claim(con)
+        q.defer(con, job["job_id"], 60, "FILE_UNSTABLE")
+        assert q.claim(con) is None
+        monkeypatch.setattr(q, "now", lambda: 1060)
+        assert q.claim(con) == job
+    finally:
+        con.close()
+
+
 def test_scan_selected_survives_reconnect(tmp_path):
     db = tmp_path / "kasa.db"
     con = database(db)
@@ -122,21 +151,23 @@ def test_changed_signature_requeued(tmp_path):
         con.close()
 
 
-def test_completed_dirs_skipped_on_resume(tmp_path):
+def test_resume_revisits_completed_dirs_and_their_descendants(tmp_path):
     from openpyxl import Workbook
     import time as _time
     root = tmp_path / "kaynak"
     root.mkdir()
     done = root / "bitmis"
     done.mkdir()
+    nested = done / "nested"
+    nested.mkdir()
     todo = root / "yeni"
     todo.mkdir()
-    for d, name in ((done, "a.xlsx"), (todo, "b.xlsx")):
+    for d, name in ((nested, "a.xlsx"), (todo, "b.xlsx")):
         wb = Workbook()
         wb.active.append(["kayit"])
         wb.save(d / name)
     past = _time.time() - 10
-    for p in (done / "a.xlsx", todo / "b.xlsx", done):
+    for p in (nested / "a.xlsx", todo / "b.xlsx", done):
         os.utime(p, (past, past))
     con = database(tmp_path / "kasa.db")
     try:
@@ -148,7 +179,8 @@ def test_completed_dirs_skipped_on_resume(tmp_path):
                     (rid, os.path.abspath(str(done))))
         con.commit()
         stats = C.run_scan(con, str(tmp_path / "kasa.db"), str(root), require_vectors=False)
-        assert stats["found"] == 1
+        assert stats["found"] == 2
+        assert con.execute("SELECT index_status FROM files WHERE name='a.xlsx'").fetchone() == ('ok',)
         wb = Workbook()
         wb.active.append(["yeni"])
         wb.save(done / "c.xlsx")

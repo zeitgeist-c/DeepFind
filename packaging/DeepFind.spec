@@ -1,6 +1,6 @@
 # Sürüm tek kaynaktan; kullanıcıya teslim edilen ad DeepFind-X.Y.Z.
 from pathlib import Path
-import os
+import json
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 from PyInstaller.utils.win32.versioninfo import (VSVersionInfo, FixedFileInfo, StringFileInfo,
                                                StringTable, StringStruct, VarFileInfo, VarStruct)
@@ -9,6 +9,12 @@ root = Path(SPECPATH).parent
 version_values = {}
 exec((root / "src/deepfind/version.py").read_text(encoding="utf-8"), version_values)
 stem = "DeepFind-" + version_values["__version__"]
+embedding = root / 'build/embedding'
+engine_manifest = json.loads((embedding / 'manifest.json').read_text(encoding='utf-8'))
+# Use the extracted manifest so a reused build directory cannot ship stale DLLs.
+runtime_datas = [(str(embedding / backend / leaf), f'embedding/{backend}')
+                 for backend in ('cpu', 'vulkan', 'cuda')
+                 for leaf in engine_manifest['extracted'][backend]]
 # RapidOCR motoru: ONNX DLL'leri + paket içi model/config verileri pakete girer.
 ocr_datas = [entry for entry in collect_data_files("rapidocr")
              if entry[0].endswith((".onnx", ".yaml"))]
@@ -26,10 +32,7 @@ a = Analysis([str(root / "src/deepfind/__main__.py")], pathex=[str(root / "src")
              binaries=binaries, datas=[(str(root / "src/deepfind/assets"), "deepfind/assets"),
                                        *ocr_datas,
                                        (str(root / 'build/embedding/embeddinggemma-2-Q8_0.gguf'), 'embedding'),
-                                       (str(root / 'build/embedding/common'), 'embedding/common'),
-                                       (str(root / 'build/embedding/cpu'), 'embedding/cpu'),
-                                       (str(root / 'build/embedding/vulkan'), 'embedding/vulkan'),
-                                       (str(root / 'build/embedding/cuda'), 'embedding/cuda'),
+                                       *runtime_datas,
                                        (str(root / 'build/embedding/manifest.json'), 'embedding'),
                                        (str(root / 'build/embedding/llama-LICENSE.txt'), 'embedding'),
                                        (str(root / 'build/embedding/model-LICENSE.txt'), 'embedding')], hiddenimports=["PySide6.QtWidgets",
@@ -49,14 +52,15 @@ a.binaries = [entry for entry in a.binaries
 a.datas = [entry for entry in a.datas if Path(entry[0]).name.lower() != 'llama-quantize-impl.dll']
 # Native server libraries are external processes, not Python dependencies.
 # Share byte-identical core DLLs and remove bindepend's unused root copies.
-import hashlib
+from filecmp import cmp
 shared_names = {'ggml-base.dll', 'ggml.dll', 'libomp.dll', 'llama-common.dll',
                 'llama-server-impl.dll', 'llama.dll', 'mtmd.dll'}
 shared = {}
 for name in shared_names:
-    cpu = root / 'build/embedding/cpu' / name
-    vk = root / 'build/embedding/vulkan' / name
-    if cpu.is_file() and vk.is_file() and cpu.read_bytes() == vk.read_bytes():
+    cpu = embedding / 'cpu' / name
+    vk = embedding / 'vulkan' / name
+    if (name in engine_manifest['extracted']['cpu'] and name in engine_manifest['extracted']['vulkan']
+            and cmp(cpu, vk, shallow=False)):
         shared[name] = cpu
 
 def compact_native(entries):
@@ -68,7 +72,8 @@ def compact_native(entries):
             continue
         if name in shared_names and len(path.parts) == 1:
             continue
-        if name in shared and len(path.parts)>2 and path.parts[0]=='embedding' and path.parts[1] in ('cpu','vulkan','cuda'):
+        if (name in shared and len(path.parts) > 2 and path.parts[:2] in
+                (('embedding', 'cpu'), ('embedding', 'vulkan'))):
             if name not in emitted:
                 result.append((str(Path('embedding/common')/path.name),str(shared[name]),kind))
                 emitted.add(name)

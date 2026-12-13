@@ -18,9 +18,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
+import stat
 import time
+from pathlib import Path
 
 from .theme import t
 
@@ -57,6 +58,17 @@ def _counts(con) -> dict:
     return out
 
 
+def _open_readonly(path):
+    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", timeout=10, uri=True)
+
+
+def _copy_snapshot(source: str, destination: str) -> None:
+    from contextlib import closing
+
+    with closing(_open_readonly(source)) as original, closing(sqlite3.connect(destination)) as copy:
+        original.backup(copy)
+
+
 def verify_backup(backup_path: str, password: str | None = None, progress=None) -> dict:
     """Yedegi ayri baglantiyla ac: butunluk + ornek icerik/arama."""
     from . import vault as vault_mod
@@ -74,22 +86,22 @@ def verify_backup(backup_path: str, password: str | None = None, progress=None) 
                     "counts": {}}
         return vc.verify_encrypted(backup_path, password)
     try:
-        con = sqlite3.connect(backup_path, timeout=10)
-    except Exception as exc:
+        con = _open_readonly(backup_path)
+    except (OSError, ValueError, sqlite3.Error) as exc:
         return {"ok": False, "neden": str(exc), "counts": {}}
     try:
         try:
             rows = con.execute("PRAGMA integrity_check").fetchall()
-            ok = len(rows) == 1 and rows[0][0] == "ok"
-        except Exception:
-            ok = False
+            ok = rows == [("ok",)]
+        except sqlite3.Error:
+            rows, ok = [], False
         counts = _counts(con)
         try:
             tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             target = 'embeddings' if 'embeddings' in tables else 'docs_fts'
             con.execute('SELECT rowid FROM ' + target + ' LIMIT 1').fetchall()
-            index_ok = True
-        except Exception:
+            index_ok = counts["files"] >= 0 and counts["segments"] >= 0
+        except sqlite3.Error:
             index_ok = False
         return {"ok": bool(ok and index_ok), "integrity": rows if ok else [],
                 "counts": counts}
@@ -107,18 +119,15 @@ def create_backup(con, vault_path: str, password: str | None = None, dest_dir: s
     if not dest_dir:
         raise ValueError("yedek hedefi gerekli")
     dest_dir = os.path.abspath(dest_dir)
-    forbid = [os.path.normcase(os.path.abspath(pp)) for pp in (forbid_under or [])]
-    norm_dest = os.path.normcase(dest_dir)
+    forbid = [os.path.normcase(os.path.realpath(pp)) for pp in (forbid_under or [])]
+    norm_dest = os.path.normcase(os.path.realpath(dest_dir))
     if any(norm_dest == pp or norm_dest.startswith(pp.rstrip("/" + chr(92)) + os.sep) for pp in forbid):
         raise ValueError("yedek hedefi kaynak kok/altinda olamaz")
     os.makedirs(dest_dir, exist_ok=True)
-    try:
-        con.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
-    except Exception:
-        pass
+    if con.in_transaction:
+        raise RuntimeError("yedek için önce açık kasa işlemi tamamlanmalı")
     prefix = MANUAL_PREFIX if manual else AUTO_PREFIX
     tmp = os.path.join(dest_dir, f".tmp-{prefix}{_stamp()}.db")
-    final = None
     try:
         tgt = sqlite3.connect(tmp, timeout=10)
         try:
@@ -146,8 +155,7 @@ def create_backup(con, vault_path: str, password: str | None = None, dest_dir: s
         return final
     finally:
         try:
-            if final is None and os.path.exists(tmp):
-                os.remove(tmp)
+            Path(tmp).unlink(missing_ok=True)
         except OSError:
             pass
 
@@ -161,15 +169,23 @@ def list_backups(dest_dir: str) -> list:
     for n in sorted(names):
         if n.endswith(".db") and (n.startswith(AUTO_PREFIX) or n.startswith(MANUAL_PREFIX)):
             pp = os.path.join(dest_dir, n)
+            try:
+                status = os.stat(pp, follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISREG(status.st_mode):
+                continue
             man = os.path.join(dest_dir, n + ".json")
             meta = {}
             try:
                 with open(man, encoding="utf-8") as f:
-                    meta = json.load(f)
+                    value = json.load(f)
+                if isinstance(value, dict):
+                    meta = value
             except (OSError, ValueError):
                 pass
             out.append({"path": pp, "manuel": n.startswith(MANUAL_PREFIX),
-                        "boyut": os.path.getsize(pp), "meta": meta})
+                        "boyut": status.st_size, "meta": meta})
     return out
 
 
@@ -235,22 +251,19 @@ def restore_replace(vault_path: str, password: str | None, backup_path: str,
     rollback = os.path.join(staging_dir, f"rollback-{_stamp()}.db")
     rollback_alindi = False
     if os.path.exists(vault_path):
-        shutil.copyfile(vault_path, rollback)
+        _copy_snapshot(vault_path, rollback)
         rv = verify_backup(rollback)
         if not rv["ok"]:
             raise RuntimeError("rollback snapshot dogrulanamadi; degisim yapilmadi")
         rollback_alindi = True
     import uuid as _uuid
-    if vault_mod.is_encrypted(backup_path):
-        # Eski sifreli yedekten sifresiz kasaya: donusturucu tek kaynaktir.
-        from . import vault_convert as vc
-        tmp = vault_path + ".restore-" + _uuid.uuid4().hex + ".db"
-        rapor = vc.convert(backup_path, backup_password or "", dest=tmp)
-        staged = rapor["kasa"]
-    else:
-        staged = vault_path + ".restore-" + _uuid.uuid4().hex + ".db"
-        shutil.copyfile(backup_path, staged)
+    staged = vault_path + ".restore-" + _uuid.uuid4().hex + ".db"
     try:
+        if vault_mod.is_encrypted(backup_path):
+            from . import vault_convert as vc
+            vc.convert(backup_path, backup_password or "", dest=staged)
+        else:
+            _copy_snapshot(backup_path, staged)
         dst = vault_mod.open_vault(staged)
         try:
             for rule in korunan:
@@ -258,20 +271,15 @@ def restore_replace(vault_path: str, password: str | None, backup_path: str,
             dst.commit()
         finally:
             dst.close()
-    except Exception:
+        checked = verify_backup(staged)
+        if not checked["ok"]:
+            raise RuntimeError(t("staging doğrulanamadı; mevcut kasa korunuyor"))
+        os.replace(staged, vault_path)
+    finally:
         try:
-            os.remove(staged)
+            Path(staged).unlink(missing_ok=True)
         except OSError:
             pass
-        raise
-    checked = verify_backup(staged)
-    if not checked["ok"]:
-        try:
-            os.remove(staged)
-        except OSError:
-            pass
-        raise RuntimeError(t("staging doğrulanamadı; mevcut kasa korunuyor"))
-    os.replace(staged, vault_path)
     return {"kasa": vault_path, "rollback": rollback if rollback_alindi else None,
             "yedek_counts": v["counts"], "kasa_counts": checked["counts"],
             "korunan_kurallar": korunan}

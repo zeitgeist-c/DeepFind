@@ -1,13 +1,9 @@
-"""One-time rename of the pre-rename vault file to deepfind.db.
-
-The vault is a SQLCipher database. Renaming the file is safe: the encryption key
-derives from the user password and the salt stored inside the file, not from the
-filename. Still, this refuses to overwrite and reports what it did.
-"""
+"""One-time rename of the pre-rename vault file to deepfind.db."""
 
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from . import paths
 
@@ -24,6 +20,9 @@ def migrate_vault_filename() -> str | None:
         return None
     if not old.exists():
         return None
+    if any(old.with_name(old.name + suffix).exists() for suffix in
+           ("-wal", "-shm", "-journal", ".app.lock")):
+        return None
 
     try:
         old.rename(new)
@@ -35,3 +34,11 @@ def migrate_vault_filename() -> str | None:
         )
         return None
     return f"Kasa dosyasi {old.name} -> {new.name} olarak yeniden adlandirildi."
+
+
+def default_vault_path() -> Path:
+    """Use the existing vault even when the legacy filename must stay in place."""
+    migrate_vault_filename()
+    current = paths.vault_db()
+    legacy = paths.legacy_vault_db()
+    return legacy if not current.exists() and legacy.is_file() else current

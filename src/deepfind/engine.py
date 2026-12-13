@@ -82,7 +82,7 @@ def cuda_root():
     paketlenmis = asset_root() / 'cuda'
     if (paketlenmis / 'llama-server.exe').is_file():
         return paketlenmis
-    return paths.engines_dir('b11765-cuda12')
+    return paths.engines_dir('b11972-cuda12')
 
 
 def motor_secenekleri():
@@ -324,6 +324,7 @@ class Oturum:
         raise RuntimeError('; '.join(errors) or 'Embedding motoru bulunamadı')
 
     def _start(self, exe, backend, zaman_asimi=90):
+        deadline = time.monotonic() + zaman_asimi
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         child_env = os.environ.copy()
         common = asset_root() / 'common'
@@ -331,7 +332,9 @@ class Oturum:
             child_env['PATH'] = str(common) + os.pathsep + child_env.get('PATH','')
         self.exe = str(exe)
         if backend != 'cpu':
-            check = subprocess.run([str(exe), '--list-devices'], capture_output=True, timeout=45, creationflags=flags, env=child_env)
+            check = subprocess.run([str(exe), '--list-devices'], capture_output=True,
+                                   timeout=min(45, max(0, deadline - time.monotonic())),
+                                   creationflags=flags, env=child_env)
             devices = (check.stdout + check.stderr).decode('utf-8', 'replace')
             required = 'CUDA' if backend == 'cuda' else 'Vulkan'
             if check.returncode or not re.search(r'^\s*'+required+r'\d+:',devices,re.MULTILINE):
@@ -339,6 +342,8 @@ class Oturum:
             self.device = next(line.strip() for line in devices.splitlines() if re.match(r'\s*'+required+r'\d+:',line))
         else:
             self.device = 'CPU'
+        if time.monotonic() >= deadline:
+            raise TimeoutError('Model yükleme zaman aşımı')
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             self.port = s.getsockname()[1]
@@ -351,12 +356,11 @@ class Oturum:
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, creationflags=flags, cwd=exe.parent, env=child_env)
         self._job = _own_process(self.proc)
-        deadline = time.monotonic() + max(zaman_asimi, 1)
         while time.monotonic() < deadline:
             if self.cancel and self.cancel(): raise InterruptedError('Model yüklemesi iptal edildi')
             if not self.alive(): raise RuntimeError('Model süreci açılamadı')
             try:
-                self.request('/health', timeout=1)
+                self.request('/health', timeout=min(1, max(0.001, deadline - time.monotonic())))
                 return
             except Exception: time.sleep(0.1)
         raise TimeoutError('Model yükleme zaman aşımı')

@@ -39,6 +39,13 @@ def test_tur_nokta_ile_ya_da_olmadan():
     assert sorgu.cozumle("tur:pdf", TURLER).alanlar == {"tur": ".pdf"}
 
 
+def test_uppercase_extension_and_local_digits_use_canonical_filter_values():
+    parsed = sorgu.cozumle("vergi tur:PDF yil:٢٠٢٤", TURLER)
+    assert parsed.alanlar == {"tur": ".pdf", "yil": "2024"}
+    assert sorgu.cozumle("yil:²⁰²⁴", TURLER).hata
+    assert sorgu.cozumle('etiket:"   "', TURLER).hata
+
+
 def test_bilinmeyen_alan_konum_bildirir():
     metin = "Ankara turl:pdf"
     c = sorgu.cozumle(metin, TURLER)

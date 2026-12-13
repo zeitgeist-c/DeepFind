@@ -35,6 +35,23 @@ KADEMELER = (("Genişliğe sığdır", "genislik"), ("Sayfaya sığdır", "sayfa
 RAY_ADIM = 12  # thumbnails produced per round on the page rail
 
 
+def _indexed_version(con, path):
+    row = con.execute(
+        "SELECT f.size, f.mtime_ns, f.index_status, f.error_code, r.signature"
+        " FROM files f LEFT JOIN file_revisions r ON r.file_id=f.file_id AND r.active=1"
+        " WHERE f.path=?", (path,),
+    ).fetchone()
+    if row is None:
+        return None
+    size, modified, state, error, signature = row
+    if signature:
+        try:
+            size, modified = map(int, signature.split(":"))
+        except ValueError:
+            pass
+    return size, modified, state, error
+
+
 class PreviewWorker(QThread):
     ready = Signal(dict)
 
@@ -50,10 +67,13 @@ class PreviewWorker(QThread):
             st = os.stat(self.args[0])
             changed = bool(self.expected and tuple(self.expected) != (st.st_size, st.st_mtime_ns))
             result = run_work(self.kind, self.args, stop=self.stop.is_set)
+            after = os.stat(self.args[0])
+            if (st.st_size, st.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                raise OSError("Source changed while rendering the preview")
             message = {"generation": self.generation, "kind": self.kind,
                        "result": result, "changed": changed}
         except Exception as error:
-            message = {"generation": self.generation, "error": type(error).__name__}
+            message = {"generation": self.generation, "kind": self.kind, "error": type(error).__name__}
         if not self.stop.is_set():
             self.ready.emit(message)
 
@@ -237,7 +257,10 @@ class Onizleme(QWidget):
         self.empty.hide()
         self._path = path
         self.baslik.setText(sonuc["name"])
-        self.bilgi.setText(f"{sonuc.get('ext', '').lstrip('.').upper()} • {sonuc.get('label','')}")
+        location = t("Sayfa {page}", page=sonuc["page"]) if sonuc.get("page") else ""
+        self.bilgi.setText(" • ".join(filter(None, (
+            sonuc.get("ext", "").lstrip(".").upper(), location, sonuc.get("label"),
+        ))))
         self.uyari.hide()
         self._dbpath = con.execute('PRAGMA database_list').fetchone()[2]
         self._password = password
@@ -247,7 +270,8 @@ class Onizleme(QWidget):
             self.metin.setPlainText('İndeks içeriği yükleniyor…'); self.metin.show()
             self._load_more()
             return
-        self._expected = con.execute("SELECT size,mtime_ns FROM files WHERE path=?", (path,)).fetchone()
+        version = _indexed_version(con, path)
+        self._expected = version[:2] if version else None
         ext = (sonuc.get("ext") or "").lower()
         if ext == ".pdf":
             # On a large vault the segments query can lock the UI. A search summary is ready.
@@ -624,9 +648,10 @@ size change" would loop, because render hides then shows the canvas."""
         if not self._path or self._password is None: return
         self.more_button.setEnabled(False)
         path=self._path; generation=self._generation; offset=self._offset
+        anchor = self._result.get("seg_id")
         def load(con):
-            rows=indexed_text(con,path,offset)
-            expected=con.execute('SELECT size,mtime_ns,index_status,error_code FROM files WHERE path=?',(path,)).fetchone()
+            rows=indexed_text(con,path,offset,anchor=anchor)
+            expected=_indexed_version(con,path)
             try:
                 stat=os.stat(path); changed=expected and tuple(expected[:2])!=(stat.st_size,stat.st_mtime_ns); offline=False
             except OSError: changed=False; offline=True
@@ -639,6 +664,7 @@ size change" would loop, because render hides then shows the canvas."""
 
     def _index_error(self,generation,error):
         if generation==self._generation:
+            self.more_button.setEnabled(True)
             self.uyari.setText(t('İndeks metni yüklenemedi: ')+error); self.uyari.show()
 
     def _index_ready(self,generation,offset,value):

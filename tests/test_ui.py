@@ -112,6 +112,83 @@ def _wait_jobs(window):
     assert not window._jobs
 
 
+def test_local_lookup_and_scan_summary_uses_existing_screens(pencere, monkeypatch):
+    from deepfind import archive_ui, embed
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    monkeypatch.setattr(embed, "hazir_oturum", lambda: None)
+    pencere.show()
+    pencere.arama_kutu.clear()
+    pencere.yil_filtre.setText("2024")
+    _wait_search(pencere)
+    assert [result["name"] for result in pencere.sonuclar] == ["belge.pdf"]
+    assert "filtre eşleşmesi" in pencere.oneri.text()
+
+    con = pencere.con
+    fid = pencere.sonuclar[0]["file_id"]
+    con.execute("UPDATE segments SET raw_text=raw_text || ' Fatura no: AB-000042' "
+                "WHERE file_id=? AND kind='pdf_page'", (fid,))
+    con.execute("DELETE FROM document_identifier_indexed WHERE file_id=?", (fid,))
+    con.commit()
+    pencere.arama_kutu.setText("numara:AB-000042")
+    pencere._ara_simdi()
+    deadline = time.monotonic() + 15
+    while not pencere.sonuclar or pencere.sonuclar[0].get("identifier") != "AB-000042":
+        _app().processEvents()
+        time.sleep(0.01)
+        assert time.monotonic() < deadline
+    assert "Sayfa 1" in pencere.sonuc_model.item(0).text()
+    search_results = pencere._aktif_gosterim()
+    search_results.setCurrentIndex(pencere.sonuc_model.index(0, 0))
+    QTest.keyClick(search_results, Qt.Key_Return)
+    _wait_preview(pencere.onizleme)
+    assert pencere.preview_dialog.isVisible()
+    assert pencere.onizleme._sayfa == 1
+
+    run = con.execute("SELECT max(run_id) FROM scan_runs").fetchone()[0]
+    dialog = archive_ui.show_scan_summary(pencere, [run])
+    _wait_jobs(pencere)
+    assert dialog.items.count() == 1 and "belge.pdf" in dialog.items.item(0).text()
+    dialog.close()
+
+
+def test_filter_pages_allow_return_to_previous_results(pencere):
+    folder = os.path.dirname(pencere.kasa_yolu)
+    pencere.con.executemany("INSERT INTO files(path,name,ext,index_status) VALUES(?,?,'.txt','ok')",
+                           [(os.path.join(folder, f"f{i:02d}.txt"), f"f{i:02d}.txt") for i in range(53)])
+    pencere.con.commit()
+    pencere.show()
+    pencere.tur_filtre.setCurrentText(".txt")
+    _wait_search(pencere)
+    assert len(pencere.sonuclar) == 50 and pencere.search_more.isVisible()
+    assert not pencere.search_previous.isVisible()
+    pencere._search_next()
+    _wait_search(pencere)
+    assert len(pencere.sonuclar) == 3 and pencere.search_previous.isVisible()
+    pencere._search_previous()
+    _wait_search(pencere)
+    assert pencere.sonuclar[0]["name"] == "f00.txt"
+    assert not pencere.search_previous.isVisible()
+
+
+def test_ocr_review_dialog_lists_issue_without_enabling_invalid_retry(pencere):
+    from deepfind import archive_ui
+    from PySide6.QtWidgets import QPushButton
+
+    pencere.show()
+    pencere.con.execute("UPDATE files SET source_status='offline' WHERE name='belge.pdf'")
+    pencere.con.commit()
+    dialog = archive_ui.show_ocr_review(pencere)
+    _wait_jobs(pencere)
+    assert dialog.items.count() == 1
+    assert "Kaynağa erişilemiyor" in dialog.items.item(0).text()
+    retry = next(button for button in dialog.findChildren(QPushButton)
+                 if button.text() == "Belgeyi yeniden oku")
+    assert not retry.isEnabled()
+    dialog.close()
+
+
 def test_guncelleme_bolumu_kaynak_kopyada(pencere):
     """Kaynak koddan çalışırken güncelleme denetimi kapalı, açıklama görünür."""
     assert pencere.settings_page.isAncestorOf(pencere.update_durum)
@@ -529,12 +606,14 @@ def test_sorgu_sozdizimi_alanlari_uygular(pencere):
     _wait_search(pencere)
     assert pencere.sonuc_model.rowCount() >= 1
     assert _cipler(pencere) == []
-    # With fields only, the list stays empty, the user is guided.
+    # With only fields selected, the matching document is listed without a model.
+    pencere.con.execute("INSERT INTO file_tags(file_id, tag) SELECT file_id, 'vergi' FROM files")
+    pencere.con.commit()
     pencere.arama_kutu.setText("etiket:vergi")
     pencere._ara_simdi()
     _wait_search(pencere)
-    assert pencere.sonuc_model.rowCount() == 0
-    assert "bir sözcük de yazın" in pencere.oneri.text()
+    assert [result["name"] for result in pencere.sonuclar] == ["belge.pdf"]
+    assert "filtre eşleşmesi" in pencere.oneri.text()
     assert len(_cipler(pencere)) == 1
 
 

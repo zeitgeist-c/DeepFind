@@ -58,7 +58,7 @@ def run(report_path):
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             source = Path(temp) / "ornek.xlsx"
             wb = Workbook()
-            wb.active.append(["Ankara paket denetim 2024"])
+            wb.active.append(["Ankara paket denetim 2024. Fatura no: AB-000042"])
             wb.save(source)
             checkpoint("worker")
             result = run_work("extract", (str(source), ".xlsx", source.stat().st_size))
@@ -140,6 +140,20 @@ def run(report_path):
                 time.sleep(0.01)
                 assert time.monotonic() < deadline
             assert pen.onizleme.tablo.rowCount() == 1
+            checkpoint("filter-and-identifier-lookup")
+            pen.arama_kutu.clear()
+            pen.tur_filtre.setCurrentText(".xlsx")
+            deadline = time.monotonic() + 20
+            while pen._search_thread is not None or pen._pending_search is not None:
+                app.processEvents(); time.sleep(.01); assert time.monotonic() < deadline
+            assert [row["name"] for row in pen.sonuclar] == [source.name]
+            pen.arama_kutu.setText("numara:AB-000042")
+            pen._ara_simdi()
+            while not any(row.get("identifier") == "AB-000042" for row in pen.sonuclar):
+                app.processEvents(); time.sleep(.01); assert time.monotonic() < deadline
+            pen.tur_filtre.setCurrentIndex(0)
+            pen.arama_kutu.clear()
+            pen._ara_simdi()
             checkpoint("pdf-preview-loading")
             import pypdfium2 as pdfium
             from .preview import Onizleme
@@ -232,6 +246,33 @@ def run(report_path):
             assert any(row[1]==ocr_image for row in pen.file_rows)
             from .rank import search_semantic
             assert any(row['path']==ocr_image for row in search_semantic(pen.con,'Ankara belge')['results'])
+            checkpoint("scan-change-history-and-ocr-review")
+            from . import archive_ui
+            run_id = pen.con.execute("SELECT max(run_id) FROM scan_runs").fetchone()[0]
+            changes = archive_ui.show_scan_summary(pen, [run_id])
+            deadline = time.monotonic() + 30
+            while pen._jobs:
+                app.processEvents(); time.sleep(.01); assert time.monotonic() < deadline
+            assert any("ocr-probe.png" in changes.items.item(i).text()
+                       for i in range(changes.items.count()))
+            changes.close()
+            image_id = pen.con.execute("SELECT file_id FROM files WHERE path=?", (ocr_image,)).fetchone()[0]
+            pen.con.execute("UPDATE ocr_coverage SET outcome='low',error_code='OCR_LOW_QUALITY' "
+                            "WHERE file_id=? AND page=1", (image_id,))
+            pen.con.commit()
+            review = archive_ui.show_ocr_review(pen)
+            while pen._jobs:
+                app.processEvents(); time.sleep(.01); assert time.monotonic() < deadline
+            assert review.current()["file_id"] == image_id and review.current()["page"] == 1
+            page_button = next(button for button in review.findChildren(_Dugme)
+                               if button.text() == t("Sayfayı yeniden oku"))
+            assert page_button.isEnabled()
+            page_button.click()
+            while pen._jobs:
+                app.processEvents(); time.sleep(.01); assert time.monotonic() < deadline
+            assert pen.con.execute("SELECT error_code FROM ocr_coverage WHERE file_id=? AND page=1",
+                                   (image_id,)).fetchone() == (None,)
+            review.close()
             checkpoint('root-remove-worker')
             # Root removal: runs on its own thread, GUI stays responsive, cleanup is correct.
             from deepfind.app import KokKaldirIsci
@@ -310,7 +351,14 @@ def run(report_path):
             assert not hasattr(pen, "kilitle")
             assert pen.con is not None and pen._locked is False
             assert model_process.poll() is None
-            assert pen.sonuc_model.rowCount() >= 1
+            pen.arama_kutu.setText("ev kiralama anlaşması")
+            pen._ara_simdi()
+            deadline = time.monotonic() + 30
+            while pen._search_thread is not None or pen._pending_search is not None:
+                app.processEvents()
+                time.sleep(0.01)
+                assert time.monotonic() < deadline
+            assert any(row["file_id"] == synthetic_id for row in pen.sonuclar)
             pen._exiting = True
             pen._cikis()
             while pen._jobs or pen.onizleme.busy():
@@ -385,6 +433,7 @@ def run(report_path):
                                            'startup-index-once', 'startup-counted-progress', 'kaynak-smoke',
                                            'model-download-dialog',
                                            'scan-inventory-and-percentages', 'scan-pause-resume',
+                                           'filter-and-identifier-lookup', 'scan-change-history', 'ocr-page-retry',
                                            'legacy-embedding-schema-repair', 'no-dictionary-maintenance',
                                            'update-installer-handoff'])
     except Exception as error:

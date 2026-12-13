@@ -1,32 +1,41 @@
 """Archive workspace composition and asynchronous, paged UI operations."""
 import os
+import threading
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QScrollArea,QPushButton,QLineEdit,
-    QComboBox,QListView,QHBoxLayout,QSplitter,QFrame)
+    QComboBox,QListView,QHBoxLayout,QSplitter,QFrame,QDialog,QLabel,QListWidget,QListWidgetItem)
 from .ui import bolme, label, sayac, CardDelegate
 from .tasks import DatabaseTask,list_files
 from . import backup,history
-from .theme import t
+from .theme import TABLES, t
+
+_ALL_TYPES = {"tümü", *(table.get("tümü", "tümü") for table in TABLES.values())}
+
+
+def history_filter_caption(values):
+    fields = (("yil", "yıl:"), ("tur", "tür:"), ("klasor", "klasör:"), ("etiket", "etiket:"))
+    return "  •  ".join(f"{t(label)}{values[key]}" for key, label in fields
+                        if values.get(key) and (key != "tur" or values[key] not in _ALL_TYPES)) or t("Filtresiz arama")
 
 STATUS={'pending':t('Bekliyor'),'ok':t('Tamamlandı'),'partial':t('Kısmi'),'encrypted':t('Kilitli'),
         'unsupported_content':t('İçerik motoru yok'),'corrupt':t('Hatalı'),'missing':t('Erişilemiyor'),'excluded':t('Hariç')}
 
-def job(window,key,operation,callback,writable=False,failed=None):
-    if (window.con is None and key!='restore') or window._locked: return
+def job(window,key,operation,callback,writable=False,failed=None,with_stop=False):
+    if (window.con is None and key!='restore') or window._locked or window._exiting: return
     previous=window._job_keys.get(key)
     if previous:
         previous.stop.set()
-        window._job_pending[key]=(operation,callback,writable,failed)
+        window._job_pending[key]=(operation,callback,writable,failed,with_stop)
         return
     token=window._job_generation
-    worker=DatabaseTask(window.kasa_yolu,window._sifre,operation,window,writable)
+    worker=DatabaseTask(window.kasa_yolu,window._sifre,operation,window,writable,with_stop)
     window._jobs.append(worker); window._job_keys[key]=worker
     def ready(value):
-        if not window._locked and token==window._job_generation and window._job_keys.get(key) is worker and key not in window._job_pending:
+        if not window._locked and not window._exiting and token==window._job_generation and window._job_keys.get(key) is worker and key not in window._job_pending:
             callback(value)
     def error(message):
-        if not window._locked and token==window._job_generation and window._job_keys.get(key) is worker:
+        if not window._locked and not window._exiting and token==window._job_generation and window._job_keys.get(key) is worker and key not in window._job_pending:
             if failed: failed(message)
             else: window.durum.showMessage('İşlem tamamlanamadı: '+message)
     def finished():
@@ -35,7 +44,7 @@ def job(window,key,operation,callback,writable=False,failed=None):
         worker.deleteLater()
         pending=window._job_pending.pop(key,None)
         if pending and not window._locked and not window._exiting:
-            job(window,key,*pending[:2],writable=pending[2],failed=pending[3])
+            job(window,key,*pending[:2],writable=pending[2],failed=pending[3],with_stop=pending[4])
     worker.ready.connect(ready); worker.failed.connect(error); worker.finished.connect(finished); worker.start()
 
 def scroll(widget):
@@ -80,9 +89,14 @@ def install(w):
     controls=QHBoxLayout(); controls.setSpacing(8)
     refresh=QPushButton(t('Yenile')); refresh.setProperty('kucuk',True); refresh.clicked.connect(lambda:w._files_refresh(reset=True))
     errors=QPushButton(t('Kapsam')); errors.setProperty('kucuk',True); errors.setToolTip(t('Kapsam hatalarını göster')); errors.clicked.connect(w._coverage_report)
-    prev=QPushButton(t('Önceki')); prev.setProperty('kucuk',True); prev.clicked.connect(lambda:w._files_page(-1))
+    w.ocr_review_button = QPushButton(t("OCR inceleme"))
+    w.ocr_review_button.setProperty("kucuk", True)
+    w.ocr_review_button.clicked.connect(lambda: show_ocr_review(w))
+    w.file_prev=QPushButton(t('Önceki')); w.file_prev.setProperty('kucuk',True); w.file_prev.clicked.connect(lambda:w._files_page(-1))
     w.file_next=QPushButton(t('Sonraki')); w.file_next.setProperty('kucuk',True); w.file_next.clicked.connect(lambda:w._files_page(1))
-    for button in (refresh,errors,prev,w.file_next): controls.addWidget(button)
+    for button in (refresh,errors,w.ocr_review_button,w.file_prev,w.file_next): controls.addWidget(button)
+    w.file_prev.setEnabled(False)
+    w.file_next.setEnabled(False)
     controls.addStretch(1)
     layout.addLayout(controls)
     # Taranmis Evraklar: Ayarlar'dan hemen once, kimligiyle bulunur.
@@ -109,10 +123,16 @@ def layout_cards(w):
 
 
 def files_refresh(w,reset=False):
+    if w.con is None or w._locked or w._exiting:
+        return
     if reset: w.file_offset=0
     text=w.file_filter.text(); status=w.file_status.currentData(); offset=w.file_offset
+    w.file_prev.setEnabled(False)
+    w.file_next.setEnabled(False)
     w.file_notice.setText(t('Kayıtlar yükleniyor…')); w.file_notice.show()
     def ready(rows):
+        w.file_prev.setEnabled(offset > 0)
+        w.file_next.setEnabled(len(rows) > 100)
         cache=(text,status,offset,rows)
         if w._list_cache.get('files')==cache:
             w.file_notice.setText(f'{offset+1}–{offset+len(w.file_rows)} kayıt' if rows else 'Kayıt bulunamadı.'); w.file_notice.show(); return
@@ -124,11 +144,240 @@ def files_refresh(w,reset=False):
         w._dosya_ayrinti()
         esleme={row[1]: i for i,row in enumerate(w.file_rows)}
         w._list_gorselleri(w.file_model,esleme,'_dosya_thumb_loader')
-        w.file_next.setEnabled(len(rows)>100); w.file_notice.setText(f'{offset+1}–{offset+len(w.file_rows)} kayıt' if rows else 'Kayıt bulunamadı.'); w.file_notice.show()
-    job(w,'files',lambda con:list_files(con,text,status,offset),ready)
+        w.file_notice.setText(f'{offset+1}–{offset+len(w.file_rows)} kayıt' if rows else t('Kayıt bulunamadı.')); w.file_notice.show()
+    def failed(message):
+        w.file_notice.setText(t('İşlem tamamlanamadı: ') + message)
+        cached = w._list_cache.get('files')
+        if cached and cached[:2] == (text, status):
+            w.file_offset = cached[2]
+            w.file_prev.setEnabled(w.file_offset > 0)
+            w.file_next.setEnabled(len(cached[3]) > 100)
+    job(w,'files',lambda con:list_files(con,text,status,offset),ready,failed=failed)
 
 def files_page(w,direction):
+    if not (w.file_prev if direction < 0 else w.file_next).isEnabled():
+        return
     w.file_offset=max(0,w.file_offset+100*direction); files_refresh(w)
+
+
+class ReviewList(QDialog):
+    """Shared paged document list for review and history details."""
+
+    def __init__(self, window, title, key, read, caption):
+        super().__init__(window)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setWindowTitle(title)
+        self.resize(620, 440)
+        self.owner = window
+        self.job_key = f"{key}-{id(self)}"
+        self.read = read
+        self.caption = caption
+        self.offset = 0
+        self.closed = False
+        self.finished.connect(self._close)
+        layout = QVBoxLayout(self)
+        self.description = QLabel()
+        self.description.setWordWrap(True)
+        self.description.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.description)
+        self.items = QListWidget()
+        layout.addWidget(self.items, 1)
+        self.controls = QHBoxLayout()
+        self.previous = QPushButton(t("Önceki"))
+        self.next = QPushButton(t("Sonraki"))
+        self.previous.clicked.connect(lambda: self.load(max(0, self.offset - 100)))
+        self.next.clicked.connect(lambda: self.load(self.offset + 100))
+        self.controls.addWidget(self.previous)
+        self.controls.addWidget(self.next)
+        layout.addLayout(self.controls)
+
+    def _close(self):
+        self.closed = True
+
+    def current(self):
+        item = self.items.currentItem()
+        return item.data(Qt.UserRole) if item else None
+
+    def failed(self, message):
+        if not self.closed:
+            self.description.setText(t("İşlem tamamlanamadı: ") + message)
+
+    def load(self, offset=0):
+        self.previous.setEnabled(False)
+        self.next.setEnabled(False)
+        self.description.setText(t("Kayıtlar yükleniyor…"))
+
+        def ready(result):
+            if self.closed:
+                return
+            self.offset = offset
+            self.items.clear()
+            for row in result["items"]:
+                item = QListWidgetItem(self.caption(row))
+                item.setData(Qt.UserRole, row)
+                if row.get("path"):
+                    item.setToolTip(row["path"])
+                self.items.addItem(item)
+            self.previous.setEnabled(offset > 0)
+            self.next.setEnabled(result["has_more"])
+            self.description.setText(t("{count} kayıt", count=len(result["items"]))
+                                     if result["items"] else t("Kayıt bulunamadı."))
+            if self.items.count():
+                self.items.setCurrentRow(0)
+
+        read = self.read
+        job(self.owner, self.job_key, lambda con: read(con, offset), ready, failed=self.failed)
+
+
+def show_ocr_review(w):
+    from . import ocr_review
+
+    def read(con, offset):
+        rows = ocr_review.list_issues(con, offset)
+        return {"items": rows[:100], "has_more": len(rows) > 100}
+
+    names = {"offline": "Kaynağa erişilemiyor", "missing": "Belge yerinde bulunamadı",
+             "encrypted": "Belge parola istiyor", "corrupt": "Belge okunamadı",
+             "partial": "Kısmen işlendi", "ocr_low": "Düşük OCR kalitesi",
+             "ocr_pending": "Yeniden deneme bekliyor", "ocr_running": "OCR çalışıyor",
+             "ocr_dead": "OCR tekrarında kalıcı hata"}
+    reasons = {"MODEL_MISSING": "OCR bileşeni eksik", "ENGINE_UNAVAILABLE": "OCR motoru kullanılamıyor",
+               "MEMORY_LIMIT": "Bellek bekleniyor", "PROCESS_TIMEOUT": "Okuma zaman aşımına uğradı",
+               "NO_TEXT": "Metin okunamadı", "OCR_LOW_QUALITY": "Düşük okuma güveni"}
+
+    def caption(row):
+        return "  •  ".join(filter(None, (
+            row["name"], t("Sayfa {page}", page=row["page"]) if row["page"] else "",
+            t(names.get(row["status"], row["status"])),
+            t(reasons.get(row["error_code"], row["error_code"] or "")),
+        )))
+
+    dialog = ReviewList(w, t("OCR inceleme"), "ocr-issues", read, caption)
+    preview = QPushButton(t("Ön izle"))
+    retry_page = QPushButton(t("Sayfayı yeniden oku"))
+    retry_file = QPushButton(t("Belgeyi yeniden oku"))
+    cancel = QPushButton(t("İptal"))
+    cancel.hide()
+    for button in (preview, retry_page, retry_file, cancel):
+        dialog.controls.addWidget(button)
+    cancelled = threading.Event()
+    dialog.finished.connect(cancelled.set)
+    cancel.clicked.connect(cancelled.set)
+
+    def selection():
+        row = dialog.current()
+        running = cancel.isVisible()
+        preview.setEnabled(bool(row and row["file_id"]))
+        retry_page.setEnabled(bool(row and row["retryable"] and row["page"] and not running))
+        retry_file.setEnabled(bool(row and row["retryable"] and not running))
+
+    def show_selected():
+        row = dialog.current()
+        if row and row["file_id"]:
+            w._open_preview(row)
+
+    def retry(whole):
+        row = dialog.current()
+        if not row or not row["retryable"] or "ocr-review-retry" in w._job_keys:
+            return
+        if not whole and row["page"] is None:
+            return
+        cancelled.clear()
+        cancel.show()
+        selection()
+        dialog.description.setText(t("Belge yeniden okunuyor…"))
+        path = w.kasa_yolu
+
+        def work(con, stopping):
+            return ocr_review.retry(con, path, row["file_id"], page=None if whole else row["page"],
+                                    revision_id=row["rev_id"],
+                                    stop=lambda: cancelled.is_set() or stopping())
+
+        def finished(result):
+            if dialog.closed:
+                return
+            cancel.hide()
+            selection()
+            outcomes = {"done": "Yeniden okuma tamamlandı.", "partial": "Bazı sayfalar düşük kalitede kaldı.",
+                        "stale": "Belge değişti veya sayfa artık erişilebilir değil.",
+                        "cancelled": "Yeniden okuma iptal edildi.", "deferred": "Yeniden okuma ertelendi.",
+                        "retry": "Yeniden okuma başarısız. Daha sonra tekrar deneyin.",
+                        "dead": "Sayfa okunamadı."}
+            message = t(outcomes.get(result["result"], "Yeniden okuma tamamlanamadı."))
+            if result.get("embeddings_pending"):
+                message += " " + t("Arama dizini bir sonraki taramada güncellenecek.")
+            w.durum.showMessage(message)
+            dialog.load()
+
+        def failed(message):
+            if not dialog.closed:
+                cancel.hide()
+                selection()
+                dialog.failed(message)
+
+        job(w, "ocr-review-retry", work, finished, writable=True, failed=failed, with_stop=True)
+
+    dialog.items.currentItemChanged.connect(selection)
+    dialog.items.itemActivated.connect(lambda _item: show_selected())
+    preview.clicked.connect(show_selected)
+    retry_page.clicked.connect(lambda: retry(False))
+    retry_file.clicked.connect(lambda: retry(True))
+    selection()
+    dialog.show()
+    dialog.load()
+    return dialog
+
+
+SCAN_LABELS = {"new": "Yeni", "updated": "Güncellenen", "missing": "Bulunamayan",
+               "inaccessible": "Erişilemeyen"}
+
+
+def show_scan_summary(w, run_ids):
+    from . import scan_summary
+
+    def caption(row):
+        return "\n".join(filter(None, (row["path"], row["error_code"])))
+
+    dialog = ReviewList(w, t("Tarama değişiklikleri"), "scan-changes",
+                        lambda _con, _offset: {"items": [], "has_more": False}, caption)
+    dialog.previous.setEnabled(False)
+    dialog.next.setEnabled(False)
+    dialog.description.setText(t("Kayıtlar yükleniyor…"))
+    count_bar = QHBoxLayout()
+    dialog.layout().insertLayout(1, count_bar)
+    note = QLabel()
+    note.setWordWrap(True)
+    count_bar.addWidget(note)
+
+    def ready(summary):
+        if dialog.closed:
+            return
+        if not summary:
+            dialog.description.setText(t("Bu tarama için ayrıntılı değişiklik kaydı bulunmuyor."))
+            return
+        messages = []
+        if summary["initial"]:
+            messages.append(t("Bu kaynak için ilk karşılaştırma kaydı."))
+        if not summary["scope_complete"]:
+            messages.append(t("Tarama kapsamı kısmi. Eksik belgeler için kesin sayım yapılamadı."))
+        note.setText(" ".join(messages))
+        counts = summary["counts"]
+
+        def category(kind):
+            dialog.read = lambda con, offset: scan_summary.list_changes(con, run_ids, kind, offset)
+            dialog.load()
+
+        for kind, title in SCAN_LABELS.items():
+            button = QPushButton(f"{t(title)} ({counts[kind]})")
+            button.clicked.connect(lambda _checked=False, kind=kind: category(kind))
+            count_bar.addWidget(button)
+        category(next((kind for kind in SCAN_LABELS if counts[kind]), "new"))
+
+    job(w, dialog.job_key + "-counts", lambda con: scan_summary.summary(con, run_ids),
+        ready, failed=dialog.failed)
+    dialog.show()
+    return dialog
+
 
 def file_open(w,*_):
     idx=w.file_list.currentIndex()
@@ -144,7 +393,7 @@ def refresh_backups(w):
             w._list_cache['backups']=rows
         w.yedek_model.clear()
         for b in rows:
-            item=QStandardItem(f'{os.path.basename(b["path"])}\n{b["boyut"]//1024} KB • {t("Şifreli kasa")}')
+            item=QStandardItem(f'{os.path.basename(b["path"])}\n{b["boyut"]//1024} KB • {t("Şifresiz kasa")}')
             item.setEditable(False); item.setData(b['path']); w.yedek_model.appendRow(item)
         w.yedek_panel.setCurrentIndex(0 if rows else 1)
     job(w,'backups',lambda _:backup.list_backups(directory),ready)
@@ -155,18 +404,8 @@ def refresh_history(w):
             if w._list_cache.get('history')==rows: return
             w._list_cache['history']=rows
         w.gecmis_model.clear()
-        import json as _json
         for qid,q,f,p,_tip in rows:
-            try:
-                v=_json.loads(f)
-            except (ValueError,TypeError):
-                v=dict(x.split("=",1) for x in f.split(";") if "=" in x)
-            parca=[]
-            if v.get("yil"): parca.append(f"{t('yıl:')}{v['yil']}")
-            if v.get("tur") and v["tur"]!=t("tümü"): parca.append(f"{t('tür:')}{v['tur']}")
-            if v.get("klasor"): parca.append(f"{t('klasör:')}{v['klasor']}")
-            if v.get("etiket"): parca.append(f"{t('etiket:')}{v['etiket']}")
-            ozet="  •  ".join(parca) or t("Filtresiz arama")
+            ozet=history_filter_caption(history.read_filters(f))
             item=QStandardItem(q+'\n'+ozet); item.setEditable(False); item.setData(qid); item.setData((q,f),Qt.UserRole+1); w.gecmis_model.appendRow(item)
         w.gecmis_sayi.setText(f'{len(rows)} {t("arama")}')
         w._gecmis_ayrinti()

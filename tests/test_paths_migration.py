@@ -73,6 +73,16 @@ def test_migrations_are_idempotent(sandbox):
     assert paths.vault_db().read_bytes() == BYTES
 
 
+def test_default_vault_does_not_leave_legacy_journal_behind(sandbox):
+    _old_layout(sandbox)
+    old = paths.legacy_vault_db()
+    journal = old.with_name(old.name + "-wal")
+    journal.write_bytes(b"pending changes")
+    assert migration.default_vault_path() == old
+    assert journal.read_bytes() == b"pending changes"
+    assert not paths.vault_db().exists()
+
+
 def test_existing_new_folder_wins(sandbox):
     """If both folders exist the new one is authoritative; nothing is merged."""
     _old_layout(sandbox)

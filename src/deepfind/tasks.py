@@ -7,11 +7,13 @@ class DatabaseTask(QThread):
     ready = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, path, password=None, operation=None, parent=None, writable=False):
+    def __init__(self, path, password=None, operation=None, parent=None, writable=False,
+                 with_stop=False):
         super().__init__(parent)
         self.path, self.password, self.operation = path, password, operation
         self.stop = threading.Event()
         self.writable = writable
+        self.with_stop = with_stop
 
     def run(self):
         con = None
@@ -21,7 +23,7 @@ class DatabaseTask(QThread):
             if not self.writable:
                 con.execute('PRAGMA query_only=ON')
             con.set_progress_handler(lambda: int(self.stop.is_set()), 1000)
-            value = self.operation(con)
+            value = self.operation(con, self.stop.is_set) if self.with_stop else self.operation(con)
             if not self.stop.is_set():
                 self.ready.emit(value)
         except Exception as error:
@@ -41,5 +43,10 @@ def list_files(con, text='', status='', offset=0, limit=100):
         where += ' AND index_status=?'; args.append(status)
     return con.execute('SELECT file_id,path,name,ext,index_status,error_code,source_status FROM files '+where+' ORDER BY path LIMIT ? OFFSET ?', args+[limit+1,offset]).fetchall()
 
-def indexed_text(con, path, offset=0, limit=20):
-    return con.execute("SELECT seg_id,label,raw_text,page FROM segments WHERE file_id=(SELECT file_id FROM files WHERE path=?) AND kind NOT IN ('name_only','context') ORDER BY seg_id LIMIT ? OFFSET ?", (path,limit+1,offset)).fetchall()
+def indexed_text(con, path, offset=0, limit=20, anchor=None):
+    return con.execute(
+        "SELECT seg_id,label,raw_text,page FROM segments "
+        "WHERE file_id=(SELECT file_id FROM files WHERE path=?) AND kind NOT IN ('name_only','context') "
+        "ORDER BY CASE WHEN seg_id=? THEN 0 ELSE 1 END, seg_id LIMIT ? OFFSET ?",
+        (path, anchor, limit + 1, offset),
+    ).fetchall()

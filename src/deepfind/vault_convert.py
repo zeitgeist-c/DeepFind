@@ -101,6 +101,7 @@ def convert(src: str, password: str, dest: str | None = None) -> dict:
       atomik `os.replace` ile kaynagin uzerine yazilir (rollback: kaynak baska
       adla yedeklenir).
     - Yanlis parola, bozuk kaynak, disk dolmasi veya kesintide eski kasa korunur.
+    - Acik bir hedef verilirse mevcut dosyalar korunur.
     - `password` bossa once 0.10.9 parolasiz kurulumun ic anahtari denenir;
       acilirsa kullanicidan parola istenmeden sessiz donusur.
     """
@@ -117,6 +118,7 @@ def convert(src: str, password: str, dest: str | None = None) -> dict:
             raise ValueError("donusum icin mevcut parola gerekli")
     hedef = dest or (src + ".donusuyor-" + uuid.uuid4().hex + ".db")
     rollback = None
+    created = exported = False
     try:
         eski = sqlcipher3.connect(src, timeout=10)
     except Exception as exc:
@@ -128,9 +130,9 @@ def convert(src: str, password: str, dest: str | None = None) -> dict:
         except Exception as exc:
             raise ValueError(
                 "parola yanlis veya kasa bozuk; eski kasa korunuyor") from exc
-        if os.path.exists(hedef):
-            os.remove(hedef)
-        eski.execute(f"ATTACH DATABASE '{hedef}' AS plaintext KEY ''")
+        with open(hedef, "xb"):
+            created = True
+        eski.execute("ATTACH DATABASE ? AS plaintext KEY ''", (hedef,))
         try:
             eski.execute("SELECT sqlcipher_export('plaintext')")
         finally:
@@ -138,11 +140,17 @@ def convert(src: str, password: str, dest: str | None = None) -> dict:
                 eski.execute("DETACH DATABASE plaintext")
             except Exception:
                 pass
+        exported = True
     finally:
         try:
             eski.close()
         except Exception:
             pass
+        if created and not exported:
+            try:
+                os.remove(hedef)
+            except OSError:
+                pass
     # Dogrula: butunluk + icerik sayilari eslesmeli.
     try:
         yeni = sqlite3.connect(hedef, timeout=10)

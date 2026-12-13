@@ -53,6 +53,33 @@ def test_tuket_cakisansa_numara_verir(tmp_path):
         con.close()
 
 
+def test_failed_move_keeps_source_index(tmp_path, monkeypatch):
+    from deepfind import migrate, vault
+
+    target = tmp_path / "archive"
+    target.mkdir()
+    source = tmp_path / "invoice.pdf"
+    source.write_bytes(b"invoice")
+    past = time.time() - 10
+    os.utime(source, (past, past))
+    con = vault.open_vault(str(tmp_path / "vault.db"))
+    try:
+        migrate.ensure_current(con)
+        con.execute("INSERT INTO files(path, name, ext) VALUES (?, ?, ?)",
+                    (str(source), source.name, source.suffix))
+        con.commit()
+
+        def fail_move(*args):
+            raise PermissionError("file in use")
+
+        monkeypatch.setattr(consume.os, "rename", fail_move)
+        assert consume.tuket(con, str(source), str(target)) == "skipped"
+        assert con.execute("SELECT path FROM files").fetchone() == (str(source),)
+        assert source.read_bytes() == b"invoice"
+    finally:
+        con.close()
+
+
 def test_tuket_kararsiz_ve_desteksiz_bekler(tmp_path):
     import sqlite3
     from deepfind import migrate, schema

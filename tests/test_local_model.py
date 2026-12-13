@@ -102,8 +102,8 @@ def test_removed_cloud_settings_cleanup_is_idempotent(tmp_path):
 def test_installer_asset_preferred_and_digest_required():
     sha='a'*64
     payload={'tag_name':'v0.10.0','assets':[
-        {'name':'DeepFind-0.10.0.zip','digest':'sha256:'+sha},
-        {'name':'DeepFind-0.10.0.exe','digest':'sha256:'+sha}]}
+        {'name':'DeepFind-0.10.0.zip','digest':'sha256:'+sha, 'browser_download_url':'https://x/zip'},
+        {'name':'DeepFind-0.10.0.exe','digest':'sha256:'+sha, 'browser_download_url':'https://x/exe'}]}
     assert update.parse_release(payload).asset_name.endswith('.exe')
     payload['assets'][1]['digest']=''
     with pytest.raises(update.UpdateError):update.parse_release(payload)

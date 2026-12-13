@@ -85,12 +85,12 @@ def q_pending(con):
 def test_degisen_dosya_yeni_surun(tmp_path):
     kok = str(tmp_path / "arsiv")
     os.makedirs(kok)
-    _pdf(kok, "degisen.pdf", "eski icerik Kayseri")
+    _pdf(kok, "degisen.pdf", "eski icerik Kayseri belge metni")
     time.sleep(2.5)
     con, db = _kasa(tmp_path)
     coordinator.run_scan(con, db, kok, require_vectors=False)
     assert indexed_content(con, "Kayseri")
-    _pdf(kok, "degisen.pdf", "yeni icerik Trabzon")
+    _pdf(kok, "degisen.pdf", "yeni icerik Trabzon belge metni")
     time.sleep(2.5)  # yeni surum kararli hale gelsin
     s = coordinator.run_scan(con, db, kok, require_vectors=False)
     assert s["result"] == "complete", s
@@ -191,6 +191,10 @@ def test_saf01_kaynaga_yazma_yok(tmp_path):
                 continue
             if s.startswith("#") or s.startswith('"'):
                 continue
+            if f.name == "consume.py" and s == "os.rename(path, varis)":
+                # The separately configured intake flow moves documents by design.
+                # test_consume exercises that path and its rollback behavior.
+                continue
             if ("shutil.which(" in ln or "_rmtree_tmp" in ln
                     or "self.path" in ln or "TemporaryDirectory" in ln
                     or "os.remove(bayrak_dosya)" in ln):
@@ -210,8 +214,8 @@ def test_saf01_kaynaga_yazma_yok(tmp_path):
 def test_scn04_silinen_missing(tmp_path):
     kok = str(tmp_path / "arsiv")
     os.makedirs(kok)
-    p = _pdf(kok, "gidecek.pdf", "gidici belge Edirne")
-    _pdf(kok, "kalacak.pdf", "kalici belge Edirne")
+    p = _pdf(kok, "gidecek.pdf", "gidici belge Edirne belge metni")
+    _pdf(kok, "kalacak.pdf", "kalici belge Edirne belge metni")
     time.sleep(2.5)
     con, db = _kasa(tmp_path)
     coordinator.run_scan(con, db, kok, require_vectors=False)

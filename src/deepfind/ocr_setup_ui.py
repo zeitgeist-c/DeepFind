@@ -43,7 +43,7 @@ class OcrSetupDialog(QDialog):
         self.bar = ilerleme_cubugu()
         self.bar.setRange(0, 100)
         layout.addWidget(self.bar)
-        self.retry = QPushButton("Yeniden dene")
+        self.retry = QPushButton(t("Yeniden dene"))
         self.retry.hide()
         self.retry.clicked.connect(self.start)
         layout.addWidget(self.retry)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from pathlib import Path
 
 CANDIDATES = [
     "C:/Program Files/LibreOffice/program/soffice.exe",
@@ -32,7 +33,7 @@ def convert_doc(path: str, workdir: str) -> str:
     base = os.path.basename(path)
     r = subprocess.run(
         [soffice, "--headless", "--nolockcheck", "--norestore",
-         f"-env:UserInstallation=file:///{profile}",
+         f"-env:UserInstallation={Path(profile).resolve().as_uri()}",
          "--convert-to", "txt:Text (encoded):UTF8", "--outdir", outdir, path],
         capture_output=True, text=True, timeout=CONVERT_TIMEOUT,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

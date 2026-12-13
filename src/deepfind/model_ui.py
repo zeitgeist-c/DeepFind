@@ -1,6 +1,6 @@
 """Local model settings; work stays off the GUI thread."""
 import threading
-from PySide6.QtCore import QThread, QTimer, Signal, QObject
+from PySide6.QtCore import QThread, QTimer, Signal, QObject, Slot, Qt
 from PySide6.QtWidgets import (QComboBox, QPushButton, QDialog, QVBoxLayout,
                                QCheckBox, QLabel)
 from . import archive_ui, engine, migrate
@@ -150,22 +150,43 @@ def indir_penceresi(ebeveyn, *, tarama=False, sebep=""):
     kanal = QThread(pencere)
     isci.moveToThread(kanal)
     kanal.started.connect(isci.calistir)
-    isci.ilerleme.connect(lambda d, to: _ilerleme_uygula(bar, durum, d, to))
-    def _tamam(yol):
-        nonlocal hazir
-        hazir = True
-        kanal.quit()
-        bar.setValue(100)
-        durum.setText(t("Model indirildi ve doğrulandı."))
-        baslat.hide(); iptal.hide(); yinele.hide()
-        if tarama and not isci._dur.is_set():
-            kanal.finished.connect(pencere.accept)
-    def _bozuk(mesaj):
-        kanal.quit()
-        durum.setText(mesaj)
-        baslat.hide(); iptal.hide(); yinele.show()
-    isci.bitti.connect(_tamam)
-    isci.hata.connect(_bozuk)
+
+    class DownloadUi(QObject):
+        @Slot(int, int)
+        def progress(self, done, total):
+            if not getattr(pencere, "_kapaniyor", False):
+                _ilerleme_uygula(bar, durum, done, total)
+
+        @Slot(str)
+        def complete(self, _path):
+            nonlocal hazir
+            hazir = True
+            kanal.quit()
+            bar.setValue(100)
+            durum.setText(t("Model indirildi ve doğrulandı."))
+            baslat.hide()
+            iptal.hide()
+            yinele.hide()
+
+        @Slot(str)
+        def failed(self, message):
+            kanal.quit()
+            if not getattr(pencere, "_kapaniyor", False):
+                durum.setText(message)
+                baslat.hide()
+                iptal.hide()
+                yinele.show()
+
+        @Slot()
+        def stopped(self):
+            if tarama and hazir and not isci._dur.is_set():
+                pencere.accept()
+
+    receiver = DownloadUi(pencere)
+    isci.ilerleme.connect(receiver.progress, Qt.QueuedConnection)
+    isci.bitti.connect(receiver.complete, Qt.QueuedConnection)
+    isci.hata.connect(receiver.failed, Qt.QueuedConnection)
+    kanal.finished.connect(receiver.stopped, Qt.QueuedConnection)
 
     def _baslat():
         if not lisans.isChecked():

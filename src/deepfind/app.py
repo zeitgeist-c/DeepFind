@@ -10,6 +10,7 @@ import os
 import sys
 import threading
 import time
+from bisect import bisect_right
 from pathlib import Path
 
 from PySide6.QtCore import (QObject, QThread, QTimer, Signal, Slot, Qt,
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (QApplication, QAbstractItemView, QCheckBox, QComb
 from . import backup as backup_mod
 from . import coordinator, exclusions, history as hist_mod
 from . import identity, migrate, rank, scheduler as sched, theme, vault, diagnostics, thumbs, sorgu
+from . import scan as scan_mod, scan_summary
 from . import update as update_mod
 from .preview import Onizleme
 from .version import __version__
@@ -41,6 +43,7 @@ from .theme import t
 # so switching language never breaks navigation or page dispatch.
 EKRAN_ANAHTARLARI = ("arama", "kaynaklar", "tarama", "gecmis", "dosyalar", "ayarlar")
 EKRAN_ADLARI = ("Ara", "Kaynaklar", "Tarama", "Geçmiş", "Taranmış Evraklar", "Ayarlar")
+SEARCH_PAGE_SIZE = 50
 _SAYFA_ACIKLAMA = {
     "arama": "Aradığınız belgenin içeriğini tarif edin; belgeler bu bilgisayarda kalır.",
     "kaynaklar": "Taranacak klasörleri ve kapsam dışında kalan yolları yönetin.",
@@ -129,15 +132,21 @@ class AramaIsci(QThread):
         con = None
         try:
             con = vault.open_vault(self.path)
-            con.execute("PRAGMA query_only=ON")
-            con.set_progress_handler(lambda: int(self.stop.is_set()), 1000)
             req = self.request
             q, year, ext, folder = req[0], req[1], req[2], req[3]
             tag = req[4] if len(req) > 4 else None
             zayif = req[5] if len(req) > 5 else False
-            out = rank.search_semantic(con, q, year=year, ext=ext, limit=50,
-                                     folder=folder or None, offset=getattr(self,"offset",0),
-                                     tag=tag or None, zayiflari_goster=bool(zayif))
+            fields = dict(year=year, ext=ext, limit=SEARCH_PAGE_SIZE, folder=folder or None,
+                          offset=getattr(self, "offset", 0), tag=tag or None)
+            con.execute("PRAGMA query_only=ON")
+            con.set_progress_handler(lambda: int(self.stop.is_set()), 1000)
+            if len(req) > 6:
+                from . import identifiers
+                out = identifiers.search(con, req[6], **fields)
+            elif q:
+                out = rank.search_semantic(con, q, **fields, zayiflari_goster=bool(zayif))
+            else:
+                out = rank.browse_filtered(con, **fields)
             if not self.stop.is_set():
                 self.sonuc.emit({"request": self.request, "offset":getattr(self,'offset',0), "out": out})
         except Exception as error:
@@ -240,7 +249,7 @@ class TaramaIsci(QObject):
                 with coordinator.ScanLock(self.kasa_yolu):
                     try:
                         inventory_totals = {}
-                        for kok in self.kokler:
+                        for kok in scan_summary.distinct_roots(self.kokler):
                             if self._dur.is_set(): break
                             st = coordinator.run_scan(con,self.kasa_yolu,kok,stop=self.stop_requested,
                                 guarded=True,inventory_only=True,fresh_inventory=True,lock_held=True,
@@ -266,6 +275,7 @@ class TaramaIsci(QObject):
                         else:
                             toplam.update(inventory_totals)
                         toplam['documents_total'] = self._document_total or 0
+                        toplam['run_ids'] = [st['run_id'] for _root, st in inventories]
                         toplam['inventory_ready'] = self._document_total is not None
                         toplam['inventory_complete'] = self._inventory_complete
                         toplam["complete"] = all_complete and not self._dur.is_set()
@@ -516,6 +526,7 @@ class AnaPencere(QMainWindow):
         self._zayif_goster=False
         self._sonuc_devami=False
         self._sonuc_gizlenen=0
+        self._tuketim_imleci = ("", "")
         self.setWindowTitle(f"DeepFind {__version__}")
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(1000, 640)
@@ -1154,6 +1165,11 @@ so it walks every page on the stack."""
             self._search_offset=self._ilerleme
             self._ara_simdi(reset=False)
 
+    def _search_previous(self):
+        if self._search_offset > 0:
+            self._search_offset = max(0, self._search_offset - SEARCH_PAGE_SIZE)
+            self._ara_simdi(reset=False)
+
     def _zayif_ac(self):
         if self._sonuc_gizlenen>0 and not self._zayif_goster:
             self._zayif_goster=True
@@ -1223,8 +1239,11 @@ so it walks every page on the stack."""
         search = QPushButton(t("Ara"))
         search.setProperty("birincil", True)
         search.setMinimumHeight(42)
-        search.clicked.connect(self._ara_simdi)
+        search.clicked.connect(lambda: self._ara_simdi())
         ust.addWidget(search)
+        self.identifier_search = QPushButton(t("Belge numarası…"))
+        self.identifier_search.clicked.connect(self._belge_numarasi_ara)
+        ust.addWidget(self.identifier_search)
         k.addWidget(self.search_bar)
         # Inline query validation (docspell pattern): cursor shown on the faulty field.
         self.sorgu_uyari = QLabel("")
@@ -1290,8 +1309,7 @@ so it walks every page on the stack."""
         self.yil_filtre = QLineEdit()
         self.yil_filtre.setPlaceholderText(t("Yıl (ör. 2024)"))
         self.tur_filtre = QComboBox()
-        self.tur_filtre.addItems([t("tümü"), ".pdf", ".xlsx", ".xls", ".docx", ".doc",
-                                  ".txt", ".csv", ".pptx", ".epub", ".eml", ".zip"])
+        self.tur_filtre.addItems([t("tümü"), *scan_mod.TUM_TURLER])
         self.sirket_filtre = QLineEdit()
         self.sirket_filtre.setPlaceholderText(t("Şirket veya klasör"))
         self.etiket_filtre = QLineEdit()
@@ -1439,7 +1457,7 @@ so it walks every page on the stack."""
         self.sonuc_liste.setSpacing(2)
         self.sonuc_liste.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.sonuc_liste.clicked.connect(self._secim_guncelle)
-        self.sonuc_liste.doubleClicked.connect(self._sec)
+        self.sonuc_liste.activated.connect(self._sec)
         self.sonuc_izgara = QListView()
         self.sonuc_izgara.setObjectName("gridList")
         self.sonuc_izgara.setViewMode(QListView.IconMode)
@@ -1451,7 +1469,7 @@ so it walks every page on the stack."""
         self.sonuc_izgara.setModel(self.sonuc_model)
         self.sonuc_izgara.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.sonuc_izgara.clicked.connect(self._secim_guncelle)
-        self.sonuc_izgara.doubleClicked.connect(self._sec)
+        self.sonuc_izgara.activated.connect(self._sec)
         for gorunum in (self.sonuc_liste, self.sonuc_izgara):
             gorunum.selectionModel().selectionChanged.connect(
                 lambda *_a: self._secim_guncelle_bulk())
@@ -1471,11 +1489,19 @@ so it walks every page on the stack."""
         self.search_more.setProperty("kucuk", True)
         self.search_more.clicked.connect(self._search_next)
         self.search_more.hide()
+        self.search_previous = QPushButton(t("Önceki sonuçlar"))
+        self.search_previous.setProperty("kucuk", True)
+        self.search_previous.clicked.connect(self._search_previous)
+        self.search_previous.hide()
         self.zayif_btn = QPushButton(t("Zayıf eşleşmeleri göster"))
         self.zayif_btn.setProperty("kucuk", True)
         self.zayif_btn.clicked.connect(self._zayif_ac)
         self.zayif_btn.hide()
-        ok.addWidget(self.search_more)
+        search_pages = QHBoxLayout()
+        search_pages.addStretch(1)
+        search_pages.addWidget(self.search_previous)
+        search_pages.addWidget(self.search_more)
+        ok.addLayout(search_pages)
         ok.addWidget(self.zayif_btn)
         islik.addWidget(orta)
 
@@ -1542,7 +1568,8 @@ so it walks every page on the stack."""
         self.secim_ad.setText(secili.get("name", ""))
         self.secim_yol.setText(secili.get("path", ""))
         tur = secili.get("ext", "").lstrip(".").upper()
-        self.secim_tur.setText(t("Tür: {tur}", tur=tur) + (f" • {secili['label']}" if secili.get("label") else ""))
+        konum = self._sonuc_konumu(secili)
+        self.secim_tur.setText(t("Tür: {tur}", tur=tur) + (f" • {konum}" if konum else ""))
         self.secim_etiket.setText("Etiket: " + ", ".join(etiketler) if etiketler else "Etiket yok")
         self.secim_onizle.setEnabled(True)
         self.secim_kopyala.setEnabled(True)
@@ -1785,10 +1812,14 @@ so it walks every page on the stack."""
         tur = sonuc.get("ext", "").lstrip(".").upper()
         durum = self._durum_notu(sonuc)
         satirlar = [sonuc["name"]]
+        location = self._sonuc_konumu(sonuc)
+        if location and ("tur" in alanlar or "ozet" in alanlar):
+            satirlar[0] += "  •  " + location
         if "yol" in alanlar:
             satirlar.append(sonuc["path"])
         if "tur" in alanlar:
-            satir = f"{tur}  •  {sonuc.get('label','')}"
+            detail = sonuc.get("label")
+            satir = "  •  ".join(filter(None, (tur, detail if detail != location else "")))
             if durum:
                 satir += f"  •  {durum}"
             skor = sonuc.get("score")
@@ -1797,12 +1828,25 @@ so it walks every page on the stack."""
                 satir += f"  •  {t('benzerlik skoru')} {sayi}"
             satirlar.append(satir)
         if "ozet" in alanlar:
-            satirlar.append(ozet[:150])
+            passage = " ".join(ozet.split())[:150]
+            if passage and sonuc.get("score_class") == "semantic":
+                hint = t("Metinde geçen ifade") if "<b>" in sonuc.get("snippet", "") else t("Anlamsal pasaj")
+                passage = f"{hint} · {passage}"
+            elif passage and sonuc.get("identifier"):
+                source = {"ocr": "OCR", "text": "Belge metni", "filename": "Dosya adı"}
+                passage = f"{t(source.get(sonuc.get('identifier_source'), 'Belge numarası'))} · {passage}"
+            satirlar.append(passage)
         if "etiket" in alanlar and etiketler:
             satirlar.append("Etiket: " + ", ".join(etiketler))
         if durum and "tur" not in alanlar:
             satirlar.append(durum)
         return "\n".join(satirlar)
+
+    @staticmethod
+    def _sonuc_konumu(sonuc):
+        if sonuc.get("page"):
+            return t("Sayfa {page}", page=sonuc["page"])
+        return sonuc.get("label") or ""
 
     def _satirlari_yaz(self):
         """Rewrite the `sonuclar` list into the model from the visible fields."""
@@ -1822,7 +1866,8 @@ so it walks every page on the stack."""
             ozet = belge.toPlainText()
             item = QStandardItem(self._satir_metni(sonuc, etiketler, ozet))
             item.setEditable(False)
-            item.setToolTip(sonuc['path'] + '\n' + ozet)
+            item.setToolTip("\n".join(filter(None, (sonuc["path"], self._sonuc_konumu(sonuc),
+                                                   ozet, *sonuc.get("why", ())))))
             self.sonuc_model.appendRow(item)
     @staticmethod
     def _gorsel_tur(ext):
@@ -1968,11 +2013,15 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         if reset: self._zayif_goster=False
         if reset:
             self.search_more.hide()
+            self.search_previous.hide()
             self.zayif_btn.hide()
             self._sonuc_gizlenen=0
             self._sonuc_devami=False
             self._ilerleme=0
         self._debounce.stop()
+        self._pending_search = None
+        if self._search_thread is not None:
+            self._search_thread.stop.set()
         if reset:
             self._thumblari_durdur()
         if self.con is None:
@@ -1980,17 +2029,21 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         ham = self.arama_kutu.text()
         cozum = sorgu.cozumle(ham, self._tur_secenekleri())
         if cozum.hata:
+            self._sorgu_serbest = ""
+            self._sorgu_numara = None
+            self.search_progress.hide()
             self._sorgu_uyari_goster(ham, cozum)
             return
         self.sorgu_uyari.hide()
         self._sorgu_alanlarini_uygula(cozum.alanlar)
         self._filtre_cipleri()  # filter state renders independently of the search result
         q = cozum.serbest
+        self._sorgu_numara = cozum.alanlar.get("numara")
         self._sorgu_serbest = q  # result matching against resolved text, not raw box text
-        self._pending_search = None
-        if self._search_thread is not None:
-            self._search_thread.stop.set()
-        if not q.strip():
+        yil, tur, kokf = self._mevcut_filtreler()
+        etiket = self.etiket_filtre.text().strip().lower() or None
+        if not (q or self._sorgu_numara or any((yil, tur, kokf, etiket))):
+            self.search_progress.hide()
             self.sonuclar = []
             self.onizleme.temizle()
             self.sonuc_model.clear()
@@ -2006,21 +2059,53 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             self.toplu_bar.hide()
             self.search_empty.title.setText(t("Aradığınız belgeye ulaşın"))
             self.search_empty.text.setText(t("Dosya adı veya içerikte geçen birkaç kelime yazın.\nSonuçlar burada listelenir."))
-            self.oneri.setText(t("Filtreler ayarlandı; aramak için bir sözcük de yazın.")
-                               if cozum.alanlar else
-                               t("Son aramalar Geçmiş ekranında; aramak için yazın."))
+            self.oneri.setText(t("Son aramalar Geçmiş ekranında; aramak için yazın."))
             return
-        yil = self.yil_filtre.text().strip() or None
-        tur = self.tur_filtre.currentText()
-        tur = None if tur == t("tümü") else tur
-        etiket = self.etiket_filtre.text().strip().lower() or None
-        request = (q, yil, tur, self.sirket_filtre.text().strip().lower(), etiket, self._zayif_goster)
-        self._pending_search = request
+        self._pending_search = self._arama_istegi()
         if self._search_thread is None:
             self._arama_baslat()
 
+    def _arama_istegi(self):
+        yil, tur, kokf = self._mevcut_filtreler()
+        request = (getattr(self, "_sorgu_serbest", self.arama_kutu.text()), yil, tur, kokf or "",
+                   self.etiket_filtre.text().strip().lower() or None, self._zayif_goster)
+        numara = getattr(self, "_sorgu_numara", None)
+        return (*request, numara) if numara else request
+
+    def _belge_numarasi_ara(self):
+        from PySide6.QtWidgets import QInputDialog
+        from .identifiers import normalize
+        number, accepted = QInputDialog.getText(
+            self, t("Belge numarası"), t("Fatura, sözleşme veya dosya numarası (ör. AB-000042)"))
+        if not accepted:
+            return
+        value = normalize(number)
+        if value is None:
+            QMessageBox.warning(self, t("Belge numarası"), t("Geçerli bir belge numarası girin."))
+            return
+        self.arama_kutu.setText(f'numara:"{value}"')
+        self._ara_simdi()
+
+    def _numaralari_hazirla(self):
+        if (self.con is None or self._locked or self._exiting
+                or "identifier-backfill" in self._job_keys):
+            return
+        from . import identifiers
+        generation = self._job_generation
+
+        def ready(state):
+            if state["processed"] and state["remaining"]:
+                QTimer.singleShot(75, lambda: self._numaralari_hazirla()
+                                  if generation == self._job_generation else None)
+            elif not state["remaining"] and getattr(self, "_sorgu_numara", None):
+                self._ara_simdi()
+
+        archive_ui.job(self, "identifier-backfill",
+                       lambda con, stopping: identifiers.backfill(con, stop=stopping),
+                       ready, writable=True, with_stop=True)
+
     def _arama_baslat(self):
-        if self._locked or self.con is None or self._pending_search is None:
+        if self._exiting or self._locked or self.con is None or self._pending_search is None:
             return
         request = self._pending_search
         self._pending_search = None
@@ -2040,15 +2125,13 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self._arama_baslat()
 
     def _arama_bitti(self, message):
-        if self._locked or self.con is None:
+        if self._exiting or self._locked or self.con is None:
+            return
+        sender = self.sender()
+        if isinstance(sender, AramaIsci) and (sender is not self._search_thread or sender.stop.is_set()):
             return
         q, yil, tur, kokf, etiket = message["request"][:5]
-        current = (getattr(self, "_sorgu_serbest", self.arama_kutu.text()),
-                   self.yil_filtre.text().strip() or None,
-                   None if self.tur_filtre.currentText() == t("tümü") else self.tur_filtre.currentText(),
-                   self.sirket_filtre.text().strip().lower(),
-                   self.etiket_filtre.text().strip().lower() or None,
-                   self._zayif_goster)
+        current = self._arama_istegi()
         if message["request"] != current:
             return
         if message.get('offset',0)!=self._search_offset:
@@ -2069,21 +2152,22 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self._sonuc_gizlenen = int(out.get("gizlenen", 0) or 0)
         zayif_istek = bool(len(message["request"]) > 5 and message["request"][5])
         self.search_more.setVisible(self._sonuc_devami)
+        self.search_previous.setVisible(bool(self._search_offset and (out.get("filter_only") or len(current) > 6)))
         self.zayif_btn.setVisible(self._sonuc_gizlenen > 0 and not self._zayif_goster)
         res = out["results"]
         if zayif_istek:
             gorulen = {s.get("file_id") for s in self.sonuclar}
             eklenen = [r for r in res if r.get("file_id") not in gorulen]
             self.sonuclar = self.sonuclar + eklenen
-            self._ilerleme = message.get("offset", 0) + len(eklenen)
         else:
             self.sonuclar = res
-            self._ilerleme = message.get("offset", 0) + len(res)
+        self._ilerleme = message.get("offset", 0) + len(res)
+        adet = len(self.sonuclar)
         self.sonuc_model.clear()
-        self.sonuc_sayi.setText(f"{len(res)} sonuç" if res else "")
-        self.sonuc_sayi.setVisible(bool(res))
+        self.sonuc_sayi.setText(t("{count} sonuç", count=adet) if adet else "")
+        self.sonuc_sayi.setVisible(bool(adet))
         self._secim_guncelle()
-        self._sonuc_gorunumu(bool(res))
+        self._sonuc_gorunumu(bool(adet))
         self.sonuc_liste.selectionModel().clearSelection()
         self.sonuc_izgara.selectionModel().clearSelection()
         if not res:
@@ -2095,15 +2179,21 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
                 self.search_empty.text.setText(t("Aradığınız içeriği başka bir şekilde tarif edin veya filtreleri genişletin."))
         self._satirlari_yaz()
         self._secim_guncelle_bulk()
-        if not res:
+        if not adet:
             self.oneri.setText(t("Sonuç yok.") + (f" Yakın: {', '.join(out['suggestions'])}"
                                                if out["suggestions"] else ""))
         else:
-            self.oneri.setText(t("{count} sonuç", count=len(res)) +
+            self.oneri.setText(t("{count} sonuç", count=adet) +
                                (f" • {', '.join(out['suggestions'][:3])}" if out["suggestions"] else "") +
                                (t(" • {n} zayıf eşleşme gizlendi", n=out.get("gizlenen", 0)) if out.get("gizlenen") else "") +
                                (t(" • zayıf eşleşmeler gösteriliyor") if self._zayif_goster else ""))
-        if out.get('semantic_error'):
+        if len(current) > 6:
+            if out.get("backfill_remaining"):
+                self.oneri.setText(t("Belge numaraları hazırlanıyor. Görünen sonuçlar kısmi olabilir."))
+                self._numaralari_hazirla()
+        elif out.get('filter_only'):
+            self.oneri.setText(t("{count} filtre eşleşmesi", count=adet))
+        elif out.get('semantic_error'):
             self.oneri.setText(self.oneri.text() + t(" • Anlamsal arama kullanılamadı: ") + out['semantic_error'])
         elif out.get('index_message'):
             self.oneri.setText(out['index_message'])
@@ -2112,7 +2202,11 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self._filtre_cipleri()
         try:
             import json
-            hist_mod.save(self.con, q, json.dumps({"yil": yil or "", "tur": tur or t("tümü"), "klasor": kokf, "etiket": etiket or ""}, ensure_ascii=False))
+            history_query = f'numara:"{current[6]}"' if len(current) > 6 else q
+            if history_query or not message.get("offset"):
+                hist_mod.save(self.con, history_query, json.dumps(
+                    {"yil": yil or "", "tur": tur or "", "klasor": kokf, "etiket": etiket or ""},
+                    ensure_ascii=False))
         except Exception:
             pass
         self._thumblari_baslat()
@@ -2191,7 +2285,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             self.tuketim_hedefi.setText(path)
 
     def _tuketim_tara(self):
-        if (self.con is None or self._locked or self._kaldir_thread is not None
+        if (self.con is None or self._locked or self.isci_thread is not None
+                or self._kaldir_thread is not None
                 or self._haric_thread is not None):
             return
         try:
@@ -2203,10 +2298,14 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             return
         from . import consume as consume_mod
         try:
-            adlar = sorted(os.listdir(kaydir))[:25]
+            adlar = sorted(os.listdir(kaydir))
         except OSError:
             return
-        for ad in adlar:
+        onceki_klasor, son_ad = self._tuketim_imleci
+        baslangic = bisect_right(adlar, son_ad) if kaydir == onceki_klasor else 0
+        grup = adlar[baslangic:baslangic + 25]
+        self._tuketim_imleci = (kaydir, grup[-1] if baslangic + len(grup) < len(adlar) else "")
+        for ad in grup:
             yol = os.path.join(kaydir, ad)
             try:
                 if os.path.isfile(yol) and consume_mod.tuket(self.con, yol, hedef) == "moved":
@@ -2243,12 +2342,10 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         if not ok or not (ad or "").strip():
             return
         q = self.arama_kutu.text()
-        if not q.strip():
-            QMessageBox.information(self, "Arama", t("Önce bir sorgu yazın."))
-            return
         yil, tur, kokf = self._mevcut_filtreler()
         try:
-            rank.save_search(self.con, ad.strip(), q, yil, tur, kokf)
+            rank.save_search(self.con, ad.strip(), q, yil, tur, kokf,
+                             self.etiket_filtre.text().strip().lower() or None)
         except ValueError as e:
             QMessageBox.warning(self, "Arama", str(e))
             return
@@ -2258,10 +2355,16 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         s = self.kayitli_liste.itemData(idx)
         if not s:
             return
+        from PySide6.QtCore import QSignalBlocker
+        controls = (self.arama_kutu, self.yil_filtre, self.tur_filtre, self.sirket_filtre, self.etiket_filtre)
+        blockers = [QSignalBlocker(control) for control in controls]
         self.arama_kutu.setText(s["query"])
         self.yil_filtre.setText(s["year"] or "")
-        self.tur_filtre.setCurrentText(s["ext"] or t("tümü"))
+        self.tur_filtre.setCurrentIndex(max(0, self.tur_filtre.findText(s["ext"] or "")))
         self.sirket_filtre.setText(s["folder"] or "")
+        self.etiket_filtre.setText(s.get("tag") or "")
+        self._sorgu_alanlari = set()
+        del blockers
         self._ara_simdi()
 
     def _kayitli_sil(self):
@@ -2769,7 +2872,11 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.scan_history.setObjectName("cardList")
         self.scan_history.setAccessibleName(t("Son tarama kayıtları"))
         self.scan_history.setMinimumHeight(140)
+        self.scan_history.itemActivated.connect(self._scan_history_open_summary)
         history_layout.addWidget(self.scan_history)
+        self.scan_summary_button = QPushButton(t("Tarama değişiklikleri"))
+        self.scan_summary_button.clicked.connect(self._scan_history_open_summary)
+        history_layout.addWidget(self.scan_summary_button)
         k.addWidget(history_card)
         self._scan_history_refresh()
         k.addSpacing(10)
@@ -3137,6 +3244,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         elif not st.get('done'):
             self.scan_log.appendPlainText(t("Yeni içerik işlenmedi. Dosyalar güncel olabilir veya bekleyen/erişilemeyen işler bulunabilir; yukarıdaki aşama ve hata kayıtlarını kontrol edin."))
         migrate.set_setting(self.con, "son_tarama", dt.datetime.now().isoformat(timespec="seconds"))
+        if st.get("run_ids"):
+            migrate.set_setting(self.con, "son_tarama_kayitlari", ",".join(map(str, st["run_ids"])))
         if st.get("complete"):
             migrate.set_setting(self.con, "son_slot", dt.datetime.now().isoformat(timespec="seconds"))
         self._durum_yaz()
@@ -3164,12 +3273,13 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             return
         self.scan_history.clear()
         rows = self.con.execute(
-            "SELECT started_at, root, result, found, done, pending, failed, ocr_done, ocr_failed "
+            "SELECT run_id, started_at, root, result, found, done, pending, failed, ocr_done, ocr_failed "
             "FROM scan_runs ORDER BY run_id DESC LIMIT 12"
         ).fetchall()
+        self.scan_summary_button.setEnabled(bool(rows))
         names = {"complete": t("Tamamlandı"), "partial": t("Kısmi"), "cancelled": t("İptal edildi"),
                  "interrupted": t("Kesintiye uğradı"), "error": t("Hata")}
-        for stamp, root, result, found, done, pending, failed, ocr_done, ocr_failed in rows:
+        for run_id, stamp, root, result, found, done, pending, failed, ocr_done, ocr_failed in rows:
             when = dt.datetime.fromtimestamp(stamp).strftime("%d.%m.%Y %H:%M")
             item = QListWidgetItem(
                 f"{when}\n{os.path.basename(root) or root}  •  {names.get(result, t('Sürüyor'))}"
@@ -3177,7 +3287,22 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
                 + t("  •  {count} hata", count=failed + ocr_failed)
             )
             item.setData(Qt.UserRole, result)
+            item.setData(Qt.UserRole + 1, run_id)
             self.scan_history.addItem(item)
+
+    def _scan_history_open_summary(self, item=None):
+        if self.con is None or self._locked:
+            return
+        if isinstance(item, QListWidgetItem):
+            run_ids = [item.data(Qt.UserRole + 1)]
+        else:
+            stored = migrate.get_setting(self.con, "son_tarama_kayitlari")
+            run_ids = [int(value) for value in stored.split(",") if value.isdecimal()]
+            current = self.scan_history.currentItem() or self.scan_history.item(0)
+            if not run_ids and current is not None:
+                run_ids.append(current.data(Qt.UserRole + 1))
+        if run_ids:
+            archive_ui.show_scan_summary(self, run_ids)
 
     def _tara_temizle(self):
         thread = self.isci_thread
@@ -3358,13 +3483,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self._gecmis_ayrinti()
 
     def _gecmis_veri(self, item):
-        import json
         query, filters = item.data(Qt.UserRole + 1)
-        try:
-            values = json.loads(filters)
-        except (ValueError, TypeError):
-            values = dict(x.split("=", 1) for x in filters.split(";") if "=" in x)
-        return query, values
+        return query, hist_mod.read_filters(filters)
 
     def _gecmis_ayrinti(self, _idx=None):
         idx = self.gecmis_liste.currentIndex()
@@ -3378,16 +3498,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             return
         query, values = self._gecmis_veri(item)
         self.gecmis_sorgu.setText(query)
-        parca = []
-        if values.get("yil"):
-            parca.append(f"yıl:{values['yil']}")
-        if values.get("tur") and values["tur"] != t("tümü"):
-            parca.append(f"tür:{values['tur']}")
-        if values.get("klasor"):
-            parca.append(f"klasör:{values['klasor']}")
-        if values.get("etiket"):
-            parca.append(f"etiket:{values['etiket']}")
-        self.gecmis_filtre.setText("  •  ".join(parca) or "Filtresiz arama")
+        self.gecmis_filtre.setText(archive_ui.history_filter_caption(values))
         self.gecmis_filtre.show()
         self.gecmis_calistir.setEnabled(True)
         self.gecmis_sil_btn.setEnabled(True)
@@ -3408,11 +3519,12 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             control.blockSignals(True)
         self.arama_kutu.setText(query)
         self.yil_filtre.setText(values.get("yil", ""))
-        self.tur_filtre.setCurrentText(values.get("tur") or t("tümü"))
+        self.tur_filtre.setCurrentIndex(max(0, self.tur_filtre.findText(values.get("tur", ""))))
         self.sirket_filtre.setText(values.get("klasor", ""))
         self.etiket_filtre.setText(values.get("etiket", ""))
         for control in controls:
             control.blockSignals(False)
+        self._sorgu_alanlari = set()
         self.nav.setCurrentRow(0)
         self._ara_simdi()
 
@@ -3989,8 +4101,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
                 "paused": t("Tarama duraklatıldı"), "cancelling": t("İptal ediliyor…")}.get(state)
         self.tara_btn.setText(text or t("Şimdi tara"))
         item = self.nav.item(2)
-        item.setText("" if self._collapsed else text or "Tarama")
-        item.setToolTip(text or "Tarama")
+        item.setText("" if self._collapsed else text or t("Tarama"))
+        item.setToolTip(text or t("Tarama"))
         if hasattr(self, "_tray_scan_action"):
             self._tray_scan_action.setText(text or t("Şimdi tara"))
         if getattr(self, "tepsi", None) is not None:
@@ -4232,8 +4344,8 @@ def main(kasa_yolu=None, sifre=None):
     theme.restore_saved_language(app)
     theme.apply(app, QSettings(identity.APP_IDENTITY, "Appearance").value("theme", "sistem"))
     if not args.kasa:
-        from .cli import DEFAULT_VAULT
-        args.kasa = DEFAULT_VAULT
+        from .migration import default_vault_path
+        args.kasa = str(default_vault_path())
     from PySide6.QtCore import QLockFile
     os.makedirs(os.path.dirname(os.path.abspath(args.kasa)), exist_ok=True)
     instance_lock = QLockFile(os.path.abspath(args.kasa) + ".app.lock")
@@ -4339,7 +4451,7 @@ def main(kasa_yolu=None, sifre=None):
         bar = ilerleme_cubugu()
         bar.setRange(0, 0)
         content.addWidget(bar)
-        retry = QPushButton("Yeniden dene")
+        retry = QPushButton(t("Yeniden dene"))
         retry.hide()
         content.addWidget(retry)
         exit_button = QPushButton(t("Çıkış"))

@@ -186,6 +186,7 @@ def ensure_schedule_optin(con):
 
 def ensure_archive(con):
     """Additive archive capabilities; existing index and version remain readable."""
+    from . import identifiers, ocr_review, scan_summary
     for table, definitions in {
         'segments': {'start_offset': 'INTEGER NOT NULL DEFAULT 0', 'end_offset': 'INTEGER NOT NULL DEFAULT 0'},
         'jobs': {'cursor': 'INTEGER NOT NULL DEFAULT 0'},
@@ -201,7 +202,7 @@ def ensure_archive(con):
         PRIMARY KEY(file_id,signature,position));
         CREATE TABLE IF NOT EXISTS scan_selected(file_id INTEGER PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS saved_searches(
-        name TEXT PRIMARY KEY, query TEXT NOT NULL, year TEXT, ext TEXT, folder TEXT);
+        name TEXT PRIMARY KEY, query TEXT NOT NULL, year TEXT, ext TEXT, folder TEXT, tag TEXT);
         CREATE TABLE IF NOT EXISTS file_tags(
         file_id INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
         tag TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(file_id, tag));
@@ -224,6 +225,11 @@ def ensure_archive(con):
     con.execute("INSERT INTO schema_meta(k,v) VALUES('archive_version','034') ON CONFLICT(k) DO UPDATE SET v=excluded.v")
     if 'start_offset' not in {r[1] for r in con.execute('PRAGMA table_info(extraction_stage)')}:
         con.execute('ALTER TABLE extraction_stage ADD COLUMN start_offset INTEGER NOT NULL DEFAULT 0')
+    if 'tag' not in {r[1] for r in con.execute('PRAGMA table_info(saved_searches)')}:
+        con.execute('ALTER TABLE saved_searches ADD COLUMN tag TEXT')
+    identifiers.ensure_schema(con)
+    ocr_review.ensure_schema(con)
+    scan_summary.ensure_schema(con)
     con.commit()
 
 

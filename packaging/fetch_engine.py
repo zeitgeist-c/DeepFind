@@ -7,43 +7,47 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'build' / 'embedding'
-TAG = 'b11765'
+TAG = 'b11972'
 BASE = f'https://github.com/ggml-org/llama.cpp/releases/download/{TAG}/'
 RUNTIMES = {
-    'cpu': (f'llama-{TAG}-bin-win-cpu-x64.zip', '51188c5e887e49507a4df0baf57b0ac842df3f97e7c92950209e3b0e13b04548'),
-    'vulkan': (f'llama-{TAG}-bin-win-vulkan-x64.zip', '950f31438859814166547b7d70feb3fb3a7afeffc413a95487cd80a98dd05b45'),
+    'cpu': (f'llama-{TAG}-bin-win-cpu-x64.zip', '3ae2300ba3abbd7dc3ed1555a2688338451767737b1a66cd211becb4531244d2'),
+    'vulkan': (f'llama-{TAG}-bin-win-vulkan-x64.zip', '5f3fa9b3ec948e6cb1af3c8f1063fa39c79f58bb5dc9bb9dfb2db890d098508d'),
 }
 # CUDA 12.4 runtime (NVIDIA Turing ve sonrasi; Blackwell/RTX 50xx bu pinle
 # desteklenmez, bk. manifest notu). Kaynak model_indir.CUDA ile ayni pin.
 CUDA_ARCHIVES = [
-    (f'llama-{TAG}-bin-win-cuda-12.4-x64.zip', '1dd1eddb867a7ab8eca08f972ee3e623fb32d298d4511aacba3cf0f0393c5eae'),
+    (f'llama-{TAG}-bin-win-cuda-12.4-x64.zip', '2c8b6e789650f836291e7b1732dc6c11f6b3a1cf86440fc19d14caa2f55237bd'),
     (f'cudart-llama-bin-win-cuda-12.4-x64.zip', '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6'),
 ]
 # Blackwell (RTX 50xx) CUDA 12.4 derlemesinde calismaz; pin bilerek sabit.
 CUDA_NOTE = ('CUDA 12.4 derlemesi Turing/Ampere/Ada/Lovelace mimarilerini '
              'destekler. Blackwell (RTX 50xx) icin CUDA 12.8+ gerekir; '
-             'mevcut b11765 pini korundu, 5060 destegi dogrulanmadi.')
+             'mevcut b11972 pini korundu, 5060 destegi dogrulanmadi.')
 
 
 def download(url, target, sha):
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_file() and hashlib.file_digest(target.open('rb'), 'sha256').hexdigest() == sha:
-        return
+    if target.is_file():
+        with target.open('rb') as source:
+            if hashlib.file_digest(source, 'sha256').hexdigest() == sha:
+                return
     temp = target.with_suffix(target.suffix + '.part')
-    with urllib.request.urlopen(url, timeout=90) as response, temp.open('wb') as out:
-        while block := response.read(4 * 1024 * 1024):
-            out.write(block)
-    with temp.open('rb') as source:
-        actual = hashlib.file_digest(source, 'sha256').hexdigest()
-    if actual != sha:
-        temp.unlink()
-        raise ValueError(f'Hash mismatch: {target.name}')
-    temp.replace(target)
+    try:
+        with urllib.request.urlopen(url, timeout=90) as response, temp.open('wb') as out:
+            while block := response.read(4 * 1024 * 1024):
+                out.write(block)
+        with temp.open('rb') as source:
+            if hashlib.file_digest(source, 'sha256').hexdigest() != sha:
+                raise ValueError(f'Hash mismatch: {target.name}')
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
-    meta = json.load(urllib.request.urlopen('https://huggingface.co/api/models/ggml-org/embeddinggemma-2-GGUF/revision/58faf90940886df2d62be555c8765d00dac362c5?blobs=true'))
+    with urllib.request.urlopen('https://huggingface.co/api/models/ggml-org/embeddinggemma-2-GGUF/revision/58faf90940886df2d62be555c8765d00dac362c5?blobs=true', timeout=30) as response:
+        meta = json.load(response)
     manifest = {'engine': TAG, 'model_revision': meta['sha'], 'files': {}}
     for precision in ('Q8_0', 'BF16'):
         name = f'embeddinggemma-2-{precision}.gguf'
@@ -79,6 +83,18 @@ def main():
         raise ValueError('CUDA motoru eksik: llama-server.exe yok')
     manifest['extracted']['cuda'] = _write_staged(staged, cuda_out)
     manifest['cuda_note'] = CUDA_NOTE
+    for name, url in {
+        'llama-LICENSE.txt': f'https://raw.githubusercontent.com/ggml-org/llama.cpp/{TAG}/LICENSE',
+        'model-LICENSE.txt': 'https://www.apache.org/licenses/LICENSE-2.0.txt',
+    }.items():
+        with urllib.request.urlopen(url, timeout=30) as response:
+            (ASSETS / name).write_bytes(response.read())
+    temp_manifest = ASSETS / 'manifest.json.part'
+    temp_manifest.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    temp_manifest.replace(ASSETS / 'manifest.json')
+    print('verified assets ready', flush=True)
+
+
 def _iter_runtime(archive):
     """Sunucu + gerekli DLL/lisanslar; ilgisiz araclar disarida."""
     with zipfile.ZipFile(archive) as z:

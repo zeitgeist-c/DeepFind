@@ -54,11 +54,15 @@ def test_engine_backfill_requeues_low_quality_once(tmp_path):
                 " VALUES (?, 'x', 'archive-034', 1, 1)", (fid,))
     con.execute("INSERT INTO ocr_coverage VALUES (?,?,?,?,?)", (fid, 1, 1, "low", "NO_TEXT"))
     con.execute("INSERT INTO ocr_coverage VALUES (?,?,?,?,?)", (fid, 1, 2, "basic", None))
+    con.execute("INSERT INTO jobs(file_id, signature, kind, status, attempts, not_before) "
+                "VALUES (?, 'x', 'ocr', 'dead', 4, 9999999999)", (fid,))
     con.commit()
     assert ocr_setup.engine_backfill(con) == 1
     # re-running does nothing (version bumped)
     assert ocr_setup.engine_backfill(con) == 0
-    assert con.execute("SELECT count(*) FROM jobs WHERE kind='ocr'").fetchone()[0] == 1
+    assert con.execute("SELECT status, attempts, not_before FROM jobs WHERE kind='ocr'").fetchall() == [
+        ("pending", 0, 0),
+    ]
     # broken row deleted, clean row kept
     assert con.execute("SELECT count(*) FROM ocr_coverage WHERE page=1").fetchone()[0] == 0
     assert con.execute("SELECT count(*) FROM ocr_coverage WHERE page=2").fetchone()[0] == 1

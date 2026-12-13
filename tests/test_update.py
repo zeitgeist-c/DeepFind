@@ -115,6 +115,17 @@ class IndirmeTestleri(unittest.TestCase):
                 update.download(info, dest)
             self.assertFalse(dest.exists())
 
+    def test_invalid_download_preserves_an_existing_verified_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            info = self._sunucu(tmp, b"damaged", 7)
+            info.sha256 = "0" * 64
+            dest = Path(tmp) / "DeepFind-9.9.9.zip"
+            dest.write_bytes(b"verified")
+            with self.assertRaises(update.UpdateError):
+                update.download(info, dest)
+            self.assertEqual(dest.read_bytes(), b"verified")
+            self.assertEqual(list(dest.parent.glob("*.part")), [])
+
     def test_eksik_boyut_dosyayi_siler(self):
         with tempfile.TemporaryDirectory() as tmp:
             info = self._sunucu(tmp, b"kirpik", 9999)
@@ -234,7 +245,8 @@ class BekciBetikTestleri(unittest.TestCase):
             self.assertIn("PID=4242", govde)
             self.assertIn('" %PID% "', govde)                 # tasklist beklemesi
             self.assertIn("find.exe", govde)                  # System32 tam yolu
-            self.assertIn(str(calisan.parent), govde)         # target parent dir
+            self.assertIn(str(calisan.parent).casefold(), govde.casefold())
+            self.assertNotIn(b"\r\r\n", betik.read_bytes())
             self.assertIn("--restarted", govde)
             self.assertIn("--kasa", govde)
             self.assertIn("DeepFind-9.9.9.exe", govde)

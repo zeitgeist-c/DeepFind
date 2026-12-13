@@ -27,23 +27,27 @@ def verify_pending(con, limit: int = 50, *, scoped=False, stop=None) -> dict:
     out = {"verified": 0, "skipped": 0}
     scope = " AND f.file_id IN (SELECT file_id FROM scan_selected)" if scoped else ""
     rows = con.execute(
-        "SELECT f.file_id, f.path, f.size, f.mtime_ns, r.signature"
+        "SELECT f.file_id, f.path, r.signature"
         " FROM files f JOIN file_revisions r ON r.file_id=f.file_id AND r.active=1"
         " LEFT JOIN file_hashes h ON h.file_id=f.file_id AND h.signature=r.signature"
         " WHERE h.sha256 IS NULL" + scope + " LIMIT ?", (limit,)).fetchall()
-    for fid, path, size, mtime, sig in rows:
+    for fid, path, sig in rows:
         if stop and stop():
             break
         try:
             st = os.stat(path)
+            if q.signature_of(st.st_size, st.st_mtime_ns) != sig:
+                out["skipped"] += 1
+                continue
+            digest = file_sha256(path, stop)
+            after = os.stat(path)
+        except InterruptedError:
+            if stop and stop():
+                break
+            raise
         except OSError:
             out["skipped"] += 1
             continue
-        if q.signature_of(st.st_size, st.st_mtime_ns) != sig:
-            out["skipped"] += 1
-            continue
-        digest = file_sha256(path, stop)
-        after = os.stat(path)
         if q.signature_of(after.st_size, after.st_mtime_ns) != sig:
             out["skipped"] += 1
             continue

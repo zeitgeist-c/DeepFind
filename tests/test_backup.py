@@ -15,6 +15,33 @@ from deepfind.migrate import ensure_v5  # noqa: E402
 PW = "yedek-sifresi-1234"
 
 
+def test_verifying_missing_backup_does_not_create_it(tmp_path):
+    path = tmp_path / "missing # backup.db"
+    assert not backup.verify_backup(str(path))["ok"]
+    assert not path.exists()
+
+
+def test_verify_rejects_database_without_deepfind_tables(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "unrelated.db"
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE embeddings(seg_id INTEGER)")
+    con.close()
+    assert not backup.verify_backup(str(path))["ok"]
+
+
+def test_create_backup_rejects_open_write_transaction(tmp_path):
+    con, db = _kasa(tmp_path)
+    try:
+        con.execute("INSERT INTO files(path,name,ext) VALUES ('a.pdf','a.pdf','.pdf')")
+        with pytest.raises(RuntimeError, match="açık kasa işlemi"):
+            backup.create_backup(con, db, dest_dir=str(tmp_path / "backups"))
+        assert con.in_transaction
+    finally:
+        con.close()
+
+
 def _kasa(tmp_path):
     db = str(tmp_path / "k.db")
     con = vault.open_vault(db)
@@ -178,12 +205,17 @@ def test_donusum_tirnakli_parola(tmp_path):
     from deepfind import vault_convert as _vc
     pw = "eski'parola-1234"
     eski = _eski_sifreli_kasa(tmp_path, pw=pw)
-    rapor = _vc.convert(eski, pw, dest=str(tmp_path / "yeni.db"))
+    target = tmp_path / "yeni'nin kasası.db"
+    rapor = _vc.convert(eski, pw, dest=str(target))
     assert rapor["eski"]["files"] == rapor["yeni"]["files"] == 1
-    con = vault.open_vault(str(tmp_path / "yeni.db"))
+    con = vault.open_vault(str(target))
     assert con.execute("SELECT count(*) FROM files").fetchone()[0] == 1
     con.close()
     assert vault.is_encrypted(eski) is True
+    prior = target.read_bytes()
+    with pytest.raises(FileExistsError):
+        _vc.convert(eski, pw, dest=str(target))
+    assert target.read_bytes() == prior
 
 
 def test_mig01_yarim_migration_tamamlanir(tmp_path):

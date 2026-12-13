@@ -61,7 +61,9 @@ revision get an OCR job. ocr_version runs it once."""
         "SELECT c.file_id, r.signature, 'ocr', 'pending' FROM "
         " (SELECT DISTINCT file_id FROM ocr_coverage WHERE " + bad + ") c "
         " JOIN file_revisions r ON r.file_id=c.file_id AND r.active=1 "
-        "ON CONFLICT(file_id, signature, kind) DO NOTHING").rowcount
+        "ON CONFLICT(file_id, signature, kind) DO UPDATE SET status='pending', "
+        " attempts=0, lease_until=0, not_before=0, error_code=NULL "
+        " WHERE jobs.status IN ('pending','dead')").rowcount
     con.execute("DELETE FROM ocr_coverage WHERE " + bad)
     con.execute("INSERT INTO schema_meta(k,v) VALUES('ocr_version',?) "
                 "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (OCR_VERSION,))

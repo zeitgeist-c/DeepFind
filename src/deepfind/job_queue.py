@@ -51,6 +51,15 @@ def complete(con, job_id: int) -> None:
     con.commit()
 
 
+def defer(con, job_id: int, delay: int, error_code: str) -> None:
+    """Release a lease without counting a temporary condition as a failure."""
+    con.execute(
+        "UPDATE jobs SET status='pending', lease_until=0, not_before=?, error_code=? WHERE job_id=?",
+        (now() + delay, error_code, job_id),
+    )
+    con.commit()
+
+
 def fail(con, job_id: int, error_code: str) -> str:
     """Error: retry or permanent failure. Returns: 'retry' | 'dead'."""
     t = now()
