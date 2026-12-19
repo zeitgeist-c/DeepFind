@@ -41,10 +41,9 @@ class Sihirbaz(QWizard):
     def __init__(self, ebeveyn=None):
         super().__init__(ebeveyn)
         from PySide6.QtWidgets import QApplication
-        from PySide6.QtCore import QSettings
         from . import identity
         install_language(QApplication.instance(), resolve_language(
-            QSettings(identity.APP_IDENTITY, "Appearance").value("language", "en")))
+            identity.appearance_settings().value("language", "en")))
         self.setWindowTitle(t("DeepFind — İlk kurulum"))
         self.setWindowIcon(app_icon())
         self.setWizardStyle(QWizard.ClassicStyle)
@@ -74,7 +73,7 @@ class Sihirbaz(QWizard):
         self.theme_button.setMenu(menu)
         self.setButton(QWizard.CustomButton1, self.theme_button)
         self.tema.currentIndexChanged.connect(self._tema_degistir)
-        saved_theme = QSettings(identity.APP_IDENTITY, "Appearance").value("theme", "sistem")
+        saved_theme = identity.appearance_settings().value("theme", "sistem")
         self.tema.setCurrentIndex(max(0, self.tema.findData(saved_theme)))
         # Dugme etiketi QWizard kanaliyla yazilir: ilk gosterimde dogrudan
         # setText ile yazilan silinir, setButtonText kalir.
@@ -120,7 +119,7 @@ class Sihirbaz(QWizard):
         # Kapali kutuda alt/ust kirpma olmasin (QSS padding + cerceve payi).
         self.dil_secici.setMinimumHeight(_metin.height() + 20)
         self.dil_secici.setAccessibleName(t("Arayüz dili"))
-        _kayitli = resolve_language(QSettings(identity.APP_IDENTITY, "Appearance").value("language", "en"))
+        _kayitli = resolve_language(identity.appearance_settings().value("language", "en"))
         self.dil_secici.setCurrentIndex(max(0, self.dil_secici.findData(_kayitli)))
         self.dil_secici.currentIndexChanged.connect(self._dil_degistir)
         dil_satiri = QFrame()
@@ -377,12 +376,11 @@ class Sihirbaz(QWizard):
         self._ozellik_ikonlarini_yenile()
 
     def _dil_degistir(self):
-        from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QApplication
         from . import identity
         from . import theme
         kod = self.dil_secici.currentData() or 'en'
-        QSettings(identity.APP_IDENTITY, 'Appearance').setValue('language', kod)
+        identity.appearance_settings().setValue('language', kod)
         theme.set_language(kod)
         install_language(QApplication.instance(), kod)
         self._dil_degisti = True

@@ -13,6 +13,8 @@ def migrate_vault_filename() -> str | None:
 
     Returns the message to show the user, or None when there was nothing to do.
     """
+    if paths.is_portable():
+        return None
     new = paths.vault_db()
     old = paths.legacy_vault_db()
 

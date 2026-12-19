@@ -18,7 +18,7 @@ def run(report_path):
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PySide6.QtWidgets import QApplication, QDialog
     from openpyxl import Workbook
-    from . import schema, vault, theme
+    from . import paths, schema, vault, theme
     from .migrate import ensure_v8
     from .migrate import ensure_v5
     from .index import index_entry
@@ -26,7 +26,8 @@ def run(report_path):
     from .workers import run_work
     from .app import AnaPencere
     from .version import __version__
-    report = {"version": __version__, "ok": False}
+    report = {"version": __version__, "ok": False,
+              "portable": paths.is_portable(), "data_root": str(paths.data_root())}
     checkpoint("application")
     app = QApplication.instance() or QApplication([])
     from PySide6.QtGui import QIcon
@@ -116,10 +117,10 @@ def run(report_path):
             assert not pen.secim_onizle.isEnabled() and not pen.dosya_onizle.isEnabled()
             assert pen.settings_page.isAncestorOf(pen.yedek_liste)
             assert pen.settings_page.isAncestorOf(pen.update_durum)
-            if getattr(sys, "frozen", False):
-                assert not pen.update_denetle_btn.isHidden()   # packaged: check on
+            if getattr(sys, "frozen", False) and not paths.is_portable():
+                assert not pen.update_denetle_btn.isHidden()   # packaged installed: check on
             else:
-                assert pen.update_denetle_btn.isHidden()       # source: check off
+                assert pen.update_denetle_btn.isHidden()       # source or portable: check off
             assert pen.update_indir_btn.isHidden()
             assert pen.update_bar.isHidden()
             pen.arama_kutu.setText("Ankara denetim")

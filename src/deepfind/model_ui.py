@@ -2,33 +2,50 @@
 import threading
 from PySide6.QtCore import QThread, QTimer, Signal, QObject, Slot, Qt
 from PySide6.QtWidgets import (QComboBox, QPushButton, QDialog, QVBoxLayout,
-                               QCheckBox, QLabel)
+                               QHBoxLayout, QCheckBox, QLabel)
 from . import archive_ui, engine, migrate
 from .theme import t
-from .ui import bolum, label, ilerleme_cubugu
+from .ui import label, ilerleme_cubugu, ayar_satiri
 
 
 def install(window, layout):
-    layout.addWidget(bolum('Yerel anlamsal arama'))
+    layout.addWidget(label(t('Yerel anlamsal arama'), 'sectionTitle'))
     window.model_status = label('EmbeddingGemma 2 • hazırlanıyor', 'ikincil')
     window.model_status.setWordWrap(True)
     layout.addWidget(window.model_status)
     window.model_coverage = label('Vektör kapsamı tarama ilerledikçe tamamlanır.', 'ikincil')
+    window.model_coverage.setWordWrap(True)
     layout.addWidget(window.model_coverage)
-    window.model_backend = QComboBox()
-    for caption, value in [('Otomatik (CUDA / Vulkan / CPU)', 'auto'), ('Vulkan', 'vulkan'),
-                            ('NVIDIA CUDA', 'cuda'), ('İşlemci (CPU)', 'cpu')]:
-        window.model_backend.addItem(caption, value)
-    saved = migrate.get_setting(window.con, 'embedding_backend', 'auto')
-    window.model_backend.setCurrentIndex(max(0,window.model_backend.findData(saved)))
-    engine.set_backend(window.model_backend.currentData())
-    layout.addWidget(window.model_backend)
+    # Reuse window.motor_secici when available so Settings has a single backend selector.
+    if hasattr(window, 'motor_secici'):
+        window.model_backend = window.motor_secici
+        engine.set_backend(window.model_backend.currentData() or 'auto')
+    else:
+        window.model_backend = QComboBox()
+        for caption, value in [('Otomatik (CUDA / Vulkan / CPU)', 'auto'), ('Vulkan', 'vulkan'),
+                                ('NVIDIA CUDA', 'cuda'), ('İşlemci (CPU)', 'cpu')]:
+            window.model_backend.addItem(caption, value)
+        saved = migrate.get_setting(window.con, 'embedding_backend', 'auto')
+        window.model_backend.setCurrentIndex(max(0, window.model_backend.findData(saved)))
+        engine.set_backend(window.model_backend.currentData())
+        layout.addWidget(window.model_backend)
     window.model_retry = QPushButton(t('Motoru yeniden başlat'))
-    layout.addWidget(window.model_retry)
+    window.model_retry.setProperty('kucuk', True)
     detail = label(t("Model, çevrimdışı aramanın çalışması için gerekir; bir kez indirilir.") + ' '
                    'CPU, Vulkan ve CUDA motorları kurulumun içindedir.', 'ikincil')
     detail.setWordWrap(True)
-    layout.addWidget(detail)
+    from . import model_indir as _mi
+    btn_row = QHBoxLayout()
+    btn_row.setContentsMargins(0, 0, 0, 0)
+    btn_row.setSpacing(8)
+    btn_row.addWidget(window.model_retry)
+    if _mi.gerekli_mi():
+        window.model_indir_btn = QPushButton(t("Anlamsal arama modelini indir (~296 MB)"))
+        window.model_indir_btn.setProperty('birincil', True)
+        window.model_indir_btn.clicked.connect(lambda: indir_penceresi(window))
+        btn_row.addWidget(window.model_indir_btn)
+    btn_row.addStretch(1)
+    layout.addWidget(ayar_satiri(t('Model durumu'), detail.text(), btn_row))
     def restart():
         if window.con is None: return
         backend = window.model_backend.currentData()
@@ -50,12 +67,8 @@ def install(window, layout):
             window._waiting_for_model = False
             window._ara_simdi()
     window.model_retry.clicked.connect(restart)
-    window.model_backend.currentIndexChanged.connect(restart)
-    from . import model_indir as _mi
-    if _mi.gerekli_mi():
-        window.model_indir_btn = QPushButton(t("Anlamsal arama modelini indir (~296 MB)"))
-        window.model_indir_btn.clicked.connect(lambda: indir_penceresi(window))
-        layout.addWidget(window.model_indir_btn)
+    if not hasattr(window, 'motor_secici'):
+        window.model_backend.currentIndexChanged.connect(restart)
     window.model_timer = QTimer(window)
     window.model_timer.timeout.connect(refresh)
     window.model_timer.start(1000)

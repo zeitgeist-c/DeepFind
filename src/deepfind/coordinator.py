@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import time
 from contextlib import nullcontext
 
@@ -248,7 +249,11 @@ def write_revision(con, file_id: int, sig: str, res: ex.ExtractResult,
         identifiers.refresh(con, file_id)
         con.execute("COMMIT")
     except Exception:
-        con.execute("ROLLBACK")
+        if getattr(con, "in_transaction", False):
+            try:
+                con.execute("ROLLBACK")
+            except sqlite3.OperationalError:
+                pass
         raise
     try:
         name = con.execute("SELECT name FROM files WHERE file_id=?", (file_id,)).fetchone()[0]
@@ -754,7 +759,12 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
                 job = q.claim(con, scoped=True)
                 if not job:
                     return
-                path = con.execute("SELECT path FROM files WHERE file_id=?", (job["file_id"],)).fetchone()[0]
+                row = con.execute("SELECT path FROM files WHERE file_id=?", (job["file_id"],)).fetchone()
+                if row is None:
+                    q.fail(con, job["job_id"], "FILE_REMOVED")
+                    phase_finished(job['file_id'])
+                    continue
+                path = row[0]
                 report(t("İçerik okunuyor"), path, force=True)
                 try:
                     r = _process_job(con, job, rules, os.path.dirname(vault_path), os.path.abspath(root), stop, guarded)
@@ -879,47 +889,58 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
 
         ocr_kinds = ("ocr", ocr_review.RETRY_KIND)
         phase("ocr", *ocr_kinds)
-        while True:
-            if stop and stop():
-                stats["result"] = "cancelled"
-                break
-            if quota_full():
-                break
-            job = q.claim(con, ocr_kinds, scoped=True)
-            if not job:
-                break
-            if guarded and ocr_session is None:
-                ocr_session = _taze_ocr_oturumu()
-            path = con.execute("SELECT path FROM files WHERE file_id=?", (job["file_id"],)).fetchone()[0]
-            report("OCR ile metin okunuyor", path, force=True)
-            def page_progress(page, finished, path=path):
-                if progress:
-                    emit_progress(progress, ocr_page=page, ocr_page_finished=finished,
-                                  path=path, timestamp=time.time())
-            try:
-                r = _process_ocr_job(con, job, os.path.dirname(vault_path), stop, guarded,
-                                     ocr_session if guarded else None, progress=page_progress)
-            except InterruptedError:
-                con.execute("UPDATE jobs SET status='pending',lease_until=0 WHERE job_id=?", (job["job_id"],))
-                con.commit()
-                stats["result"] = "cancelled"
-                break
-            except TimeoutError:
-                r = q.fail(con, job["job_id"], "PROCESS_TIMEOUT")
-                ocr_session = None  # surec bekci tarafinda olduruldu; sonraki is taze alir
-            except Exception:
-                r = q.fail(con, job["job_id"], "CORRUPT_DOCUMENT")
-                if guarded and ocr_session is not None:
-                    ocr_session = _taze_ocr_oturumu()  # suruolen olmus olabilir; yenile
-            stats["ocr_done"] += 1 if r == "done" else 0
-            stats["ocr_deferred"] += 1 if r == "deferred" else 0
-            if r in ("retry", "dead", "partial"):
-                stats["ocr_failed"] += 1
-            phase_finished(job['file_id'])
-            documents.refresh(job['file_id'])
-            report(t("OCR işleniyor"), path, r)
-        if ocr_session is not None:
-            ocr_session.kill()
+        try:
+            while True:
+                if stop and stop():
+                    stats["result"] = "cancelled"
+                    break
+                if quota_full():
+                    break
+                job = q.claim(con, ocr_kinds, scoped=True)
+                if not job:
+                    break
+                row = con.execute("SELECT path FROM files WHERE file_id=?", (job["file_id"],)).fetchone()
+                if row is None:
+                    q.fail(con, job["job_id"], "FILE_REMOVED")
+                    phase_finished(job['file_id'])
+                    continue
+                if guarded and ocr_session is None:
+                    ocr_session = _taze_ocr_oturumu()
+                path = row[0]
+                report("OCR ile metin okunuyor", path, force=True)
+                def page_progress(page, finished, path=path):
+                    if progress:
+                        emit_progress(progress, ocr_page=page, ocr_page_finished=finished,
+                                      path=path, timestamp=time.time())
+                try:
+                    r = _process_ocr_job(con, job, os.path.dirname(vault_path), stop, guarded,
+                                         ocr_session if guarded else None, progress=page_progress)
+                except InterruptedError:
+                    con.execute("UPDATE jobs SET status='pending',lease_until=0 WHERE job_id=?", (job["job_id"],))
+                    con.commit()
+                    stats["result"] = "cancelled"
+                    break
+                except TimeoutError:
+                    r = q.fail(con, job["job_id"], "PROCESS_TIMEOUT")
+                    if ocr_session is not None:
+                        ocr_session.kill()
+                        ocr_session = None  # surec bekci tarafinda olduruldu; sonraki is taze alir
+                except Exception:
+                    r = q.fail(con, job["job_id"], "CORRUPT_DOCUMENT")
+                    if guarded and ocr_session is not None:
+                        ocr_session.kill()
+                        ocr_session = _taze_ocr_oturumu()  # suruolen olmus olabilir; yenile
+                stats["ocr_done"] += 1 if r == "done" else 0
+                stats["ocr_deferred"] += 1 if r == "deferred" else 0
+                if r in ("retry", "dead", "partial"):
+                    stats["ocr_failed"] += 1
+                phase_finished(job['file_id'])
+                documents.refresh(job['file_id'])
+                report(t("OCR işleniyor"), path, r)
+        finally:
+            if ocr_session is not None:
+                ocr_session.kill()
+                ocr_session = None
         # require_vectors=False yalnızca çıkarma tanılamasıdır; GUI her zaman True kullanır.
         vektor_aktif = hazirlik['hazir'] if require_vectors else gom_mod.model_var_mi()
         if vektor_aktif:
@@ -1130,17 +1151,20 @@ def run_scan(con, vault_path: str, root: str, stop=None, guarded=False, progress
         if cancelled:
             stats["result"] = "cancelled"
         if all_complete and not cancelled:
+            seen_norm = {os.path.normcase(os.path.abspath(s)) for s in seen}
+            root_norm = os.path.normcase(os.path.abspath(root))
             rows = con.execute("SELECT file_id, path, ext FROM files").fetchall()
             for fid, p, fext in rows:
                 if (fext or "").lower() not in aktif:
                     continue
                 # Scanning one root can never delete another root's index.
+                p_norm = os.path.normcase(os.path.abspath(p))
                 try:
-                    if os.path.commonpath([os.path.abspath(p), os.path.abspath(root)]) != os.path.abspath(root):
+                    if os.path.commonpath([p_norm, root_norm]) != root_norm:
                         continue
                 except ValueError:
                     continue
-                if p not in seen and not exc.is_excluded(p, rules):
+                if p_norm not in seen_norm and not exc.is_excluded(p, rules):
                     # Preserve searchable historical content when the source vanishes.
                     con.execute("UPDATE files SET index_status='missing' WHERE file_id=?", (fid,))
                     stats["missing"] += 1

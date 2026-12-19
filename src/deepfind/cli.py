@@ -88,9 +88,12 @@ def cmd_tani(args) -> int:
 
 def cmd_init(args) -> int:
     vault, schema, *_ = _load()
-    os.makedirs(os.path.dirname(args.kasa), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(args.kasa)), exist_ok=True)
     con = _open_db(args)
-    con.close()
+    try:
+        pass
+    finally:
+        con.close()
     print(f"Kasa hazir: {args.kasa}", flush=True)
     return 0
 
@@ -145,9 +148,11 @@ def cmd_tara(args) -> int:
 def cmd_haric(args) -> int:
     _vault, _schema, _s3, _e4, _i5, _s6, rank, history, _v9, _c10, exclusions, _m4 = _load()
     con = _open_db(args)
-    with _c10.ScanLock(args.kasa):
-        rule, n = exclusions.add_and_purge(con, args.kural)
-    con.close()
+    try:
+        with _c10.ScanLock(args.kasa):
+            rule, n = exclusions.add_and_purge(con, args.kural)
+    finally:
+        con.close()
     print(f"Haric: {rule} — {n} dosyanin icerigi temizlendi.", flush=True)
     return 0
 
@@ -155,25 +160,26 @@ def cmd_haric(args) -> int:
 def cmd_ara(args) -> int:
     _vault, _schema, _s3, _e4, _i5, _v1search, rank, history, _v9, _c10, _e11, _m4 = _load()
     con = _open_db(args)
-    kw = {"year": args.yil, "ext": args.tur} if (args.yil or args.tur) else {}
-    if getattr(args, "zayif", False):
-        kw["zayiflari_goster"] = True
-    from deepfind import embed
     try:
-        embed.isit_oturumu()
-    except (InterruptedError, TimeoutError):
-        pass
-    try:
-        out = rank.search_semantic(con, args.sorgu, limit=int(args.limit), **kw)
+        kw = {"year": args.yil, "ext": args.tur} if (args.yil or args.tur) else {}
+        if getattr(args, "zayif", False):
+            kw["zayiflari_goster"] = True
+        from deepfind import embed
+        try:
+            embed.isit_oturumu()
+        except (InterruptedError, TimeoutError):
+            pass
+        try:
+            out = rank.search_semantic(con, args.sorgu, limit=int(args.limit), **kw)
+        finally:
+            embed.close()
+        if out.get('semantic_error'):
+            print(out['semantic_error'],flush=True)
+            return 4
+        filt = f"|yil={args.yil}|tur={args.tur}" if kw else ""
+        history.save(con, args.sorgu, filt)
     finally:
-        embed.close()
-    if out.get('semantic_error'):
-        print(out['semantic_error'],flush=True)
         con.close()
-        return 4
-    filt = f"|yil={args.yil}|tur={args.tur}" if kw else ""
-    history.save(con, args.sorgu, filt)
-    con.close()
     if out["empty"]:
         print("Bos sorgu: son aramalar (A7).", flush=True)
         return 0

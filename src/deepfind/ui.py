@@ -94,6 +94,7 @@ def ilerleme_cubugu(yukseklik=24):
     """
     bar = QProgressBar()
     bar.setTextVisible(True)
+    bar.setProperty("labeledBar", True)
     radius = max(5, min(8, yukseklik // 3))
     bar.setStyleSheet(
         "QProgressBar { min-height: %dpx; max-height: %dpx; border-radius: %dpx; text-align: center; }"
@@ -218,6 +219,8 @@ class Toast(QWidget):
         self.row.addWidget(self.icon)
         self.text = QLabel("")
         self.text.setProperty("toast", True)
+        self.text.setWordWrap(True)
+        self.text.setMaximumWidth(420)
         self.row.addWidget(self.text, 1)
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
@@ -232,7 +235,7 @@ class Toast(QWidget):
             f"QWidget {{ background: {pal['panel']}; border: 1px solid {pal['marka_sinir']};"
             f" border-radius: 10px; }}"
             f" QLabel {{ background: transparent; border: none; color: {pal['metin']};"
-            f" font-size: 12.5px; font-weight: 600; }}")
+            f" font-size: 12px; font-weight: 600; }}")
         self.adjustSize()
         self.yerlestir()
         self.show()
@@ -374,6 +377,7 @@ so load latency never jolts the layout into reflow."""
         p = theme.pal()
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.setClipRect(option.rect)
         rect = QRectF(option.rect.adjusted(2, 2, -2, -3))
         selected = bool(option.state & QStyle.State_Selected)
         hovered = bool(option.state & QStyle.State_MouseOver)
@@ -407,30 +411,35 @@ so load latency never jolts the layout into reflow."""
         sol = int(rect.left() + 16 + gorsel_genislik)
         genislik = max(20, int(rect.width() - 28 - gorsel_genislik))
         if self.compact:
-            satirlar = (13.5, 11.5)
-            yukseklikler = (24, 19)
+            satirlar = (14, 12)
+            yukseklikler = (22, 18)
+            y_cursor = ust + 8
             if not self.thumb:
                 onbellek = self._ikon(p["marka"] if selected else p["ikincil"])
                 onbellek.paint(painter, QRect(int(rect.left() + 14), int(rect.top() + 15), 20, 20))
                 sol = int(rect.left() + 46)
                 genislik = max(20, int(rect.width() - 58))
         else:
-            satirlar = (14, 11.5, 11.5, 12.5, 11.5)
-            yukseklikler = (24, 18, 18, 20, 18)
+            satirlar = (14, 12, 12, 12, 11)
+            yukseklikler = (20, 17, 17, 19, 17)
+            y_cursor = ust + 7
         for i, metin in enumerate(lines[: len(satirlar)]):
             font = QFont(option.font)
-            font.setPixelSize(int(round(satirlar[i])))
+            font.setPixelSize(satirlar[i])
             if i == 0:
                 font.setWeight(QFont.DemiBold)
             painter.setFont(font)
-            if i == 0:
-                painter.setPen(QColor(p["metin"]))
-            elif i == 3 and not self.compact:
+            if i == 0 or (i == 3 and not self.compact):
                 painter.setPen(QColor(p["metin"]))
             else:
                 painter.setPen(QColor(p["ikincil"]))
-            painter.drawText(sol, ust + yukseklikler[i] * (i + 1) - 3,
-                             QFontMetrics(font).elidedText(metin, Qt.ElideRight, genislik))
+            fm = QFontMetrics(font)
+            satir_y = y_cursor + yukseklikler[i]
+            if satir_y > rect.bottom() + 2:
+                break
+            painter.drawText(sol, satir_y - 3,
+                             fm.elidedText(metin, Qt.ElideRight, genislik))
+            y_cursor = satir_y
         painter.restore()
 
 
@@ -447,6 +456,9 @@ class Cip(QFrame):
         row.setSpacing(6)
         self.etiket = QLabel(metin)
         self.etiket.setProperty("cipMetin", True)
+        self.etiket.setToolTip(metin)
+        self.etiket.setMaximumWidth(175)
+        self.etiket.setText(QFontMetrics(self.etiket.font()).elidedText(metin, Qt.ElideRight, 175))
         row.addWidget(self.etiket)
         self.kaldir = QPushButton("×")
         self.kaldir.setObjectName("cipKaldir")
@@ -473,6 +485,7 @@ class GridDelegate(QStyledItemDelegate):
         p = theme.pal()
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.setClipRect(option.rect)
         rect = QRectF(option.rect.adjusted(5, 5, -5, -5))
         selected = bool(option.state & QStyle.State_Selected)
         hovered = bool(option.state & QStyle.State_MouseOver)
@@ -503,7 +516,7 @@ class GridDelegate(QStyledItemDelegate):
             painter.drawPixmap(int(kutu.center().x() - 12), int(kutu.center().y() - 12), ikon)
         lines = str(index.data(Qt.DisplayRole) or "").splitlines()
         ad = QFont(option.font)
-        ad.setPixelSize(12.5)
+        ad.setPixelSize(12)
         ad.setWeight(QFont.DemiBold)
         painter.setFont(ad)
         painter.setPen(QColor(p["metin"]))
@@ -512,7 +525,7 @@ class GridDelegate(QStyledItemDelegate):
                          QFontMetrics(ad).elidedText(lines[0] if lines else "", Qt.ElideMiddle, genislik))
         if len(lines) > 1:
             alt = QFont(option.font)
-            alt.setPixelSize(10.5)
+            alt.setPixelSize(11)
             painter.setFont(alt)
             painter.setPen(QColor(p["ikincil"]))
             painter.drawText(int(rect.left() + 10), int(kutu.bottom() + 39),

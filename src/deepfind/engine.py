@@ -41,7 +41,8 @@ def _varsayilan_model_yolu():
     bundled = asset_root() / MODEL_DOSYA
     if bundled.is_file(): return str(bundled)
     from . import model_indir as _mi
-    for aday in (user_model_path(), shared_model_path()):
+    candidates = (user_model_path(),) if paths.is_portable() else (user_model_path(), shared_model_path())
+    for aday in candidates:
         try:
             if aday.is_file() and _mi._sha256_yoksa(aday) == _mi.MODEL_SHA256:
                 return str(aday)
@@ -291,6 +292,7 @@ class Oturum:
     def __init__(self, model_yolu=None, *, backend='auto', cancel=None, zaman_asimi=90):
         self.model = str(Path(model_yolu or _varsayilan_model_yolu()).resolve())
         self._kilit = threading.RLock()
+        self._close_lock = threading.Lock()
         self.proc = None
         self.fallback = ''
         self.cancel = cancel
@@ -316,6 +318,9 @@ class Oturum:
                 self._start(exe, choice, zaman_asimi=kalan)
                 self.backend, self.fallback = choice, '; '.join(errors)
                 return
+            except InterruptedError:
+                self.close()
+                raise
             except Exception as exc:
                 # Zaman aşımı dahil her _start hatası birleştirilir; bilgi metinde
                 # üst katmana taşınır, sonraki motora geçiş sürer.
@@ -463,19 +468,21 @@ class Oturum:
             self._kilit.release()
 
     def close(self):
-        if self.proc is not None:
-            if self.proc.poll() is None:
-                self.proc.terminate()
-                try: self.proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
-                    self.proc.wait(timeout=5)
-            self.proc = None
-        job = getattr(self, '_job', None)
-        if job:
-            import ctypes
-            ctypes.windll.kernel32.CloseHandle(job)
-            self._job = None
+        with self._close_lock:
+            if self.proc is not None:
+                if self.proc.poll() is None:
+                    self.proc.terminate()
+                    try:
+                        self.proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.proc.kill()
+                        self.proc.wait(timeout=5)
+                self.proc = None
+            job = getattr(self, '_job', None)
+            if job:
+                self._job = None
+                import ctypes
+                ctypes.windll.kernel32.CloseHandle(job)
 
     @property
     def gpu_mu(self):

@@ -5,12 +5,12 @@ setup (warm-up). On error the user keeps repair/exit options."""
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
-from .ui import ilerleme_cubugu
+from .ui import ilerleme_cubugu, label
 
 from . import ocr_setup
-from .theme import t
+from .theme import t, app_icon
 
 
 class _Installer(QObject):
@@ -31,26 +31,34 @@ class OcrSetupDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("DeepFind • OCR hazırlanıyor"))
+        self.setWindowIcon(app_icon())
         self.setMinimumWidth(520)
         self.running = False
         self.completed = False
         self.failure_message = ""
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(t("Gerekli bileşenler")))
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        layout.addWidget(label(t("Gerekli bileşenler"), "sectionTitle"))
         self.status = QLabel(t("Türkçe OCR doğrulanıyor. Hazır olunca DeepFind açılacak."))
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         self.bar = ilerleme_cubugu()
         self.bar.setRange(0, 100)
         layout.addWidget(self.bar)
-        self.retry = QPushButton(t("Yeniden dene"))
-        self.retry.hide()
-        self.retry.clicked.connect(self.start)
-        layout.addWidget(self.retry)
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
         self.exit_button = QPushButton(t("Çıkış"))
         self.exit_button.clicked.connect(self.reject)
         self.exit_button.hide()
-        layout.addWidget(self.exit_button)
+        btn_row.addWidget(self.exit_button)
+        self.retry = QPushButton(t("Yeniden dene"))
+        self.retry.setProperty("birincil", True)
+        self.retry.hide()
+        self.retry.clicked.connect(self.start)
+        btn_row.addWidget(self.retry)
+        layout.addLayout(btn_row)
 
     @Slot(str, int, int, int, int)
     def update_progress(self, name, index, total, done_bytes, expected_bytes):

@@ -63,6 +63,8 @@ def install(w):
     filters.addWidget(w.file_filter,1); filters.addWidget(w.file_status)
     w.file_notice=sayac(''); w.file_notice.hide(); filters.addWidget(w.file_notice); layout.addLayout(filters)
     from PySide6.QtGui import QStandardItemModel
+    from PySide6.QtWidgets import QStackedWidget
+    from .ui import EmptyState
     yuzey2=QFrame(); yuzey2.setObjectName("card"); y2l=QHBoxLayout(yuzey2); y2l.setContentsMargins(0,0,0,0); y2l.setSpacing(0)
     split=QSplitter(Qt.Horizontal); split.setChildrenCollapsible(False)
     w.file_model=QStandardItemModel(); w.file_list=QListView(); w.file_list.setModel(w.file_model)
@@ -70,13 +72,16 @@ def install(w):
     w.file_list.setItemDelegate(CardDelegate(w.file_list, thumb=True))
     w.file_list.setSpacing(2)
     w.file_list.clicked.connect(w._dosya_ayrinti)
-    split.addWidget(w.file_list)
+    w.file_panel=QStackedWidget()
+    w.file_panel.addWidget(w.file_list)
+    w.file_panel.addWidget(EmptyState(t('Henüz taranmış evrak yok'), t('Kaynak klasör ekleyip tarama başlattığınızda\nbelgeler burada listelenir.'), 'document'))
+    split.addWidget(w.file_panel)
     dosya=QWidget(); dl=QVBoxLayout(dosya); dl.setContentsMargins(16,14,16,16); dl.setSpacing(10)
     dl.addWidget(label(t('Seçili kayıt'),'eyebrow'))
     w.dosya_ad=label(t('Bir kayıt seçin'),'subheading'); w.dosya_ad.setWordWrap(True); dl.addWidget(w.dosya_ad)
     w.dosya_yol=label('','ikincil'); w.dosya_yol.setTextFormat(Qt.PlainText)
     w.dosya_yol.setTextInteractionFlags(Qt.TextSelectableByMouse); w.dosya_yol.setWordWrap(True)
-    w.dosya_yol.setMaximumHeight(60); dl.addWidget(w.dosya_yol)
+    dl.addWidget(w.dosya_yol)
     w.dosya_bilgi=label('','ikincil'); w.dosya_bilgi.setWordWrap(True); dl.addWidget(w.dosya_bilgi)
     dl.addWidget(bolme())
     dl.addStretch(1)
@@ -135,12 +140,14 @@ def files_refresh(w,reset=False):
         w.file_next.setEnabled(len(rows) > 100)
         cache=(text,status,offset,rows)
         if w._list_cache.get('files')==cache:
+            if hasattr(w, 'file_panel'): w.file_panel.setCurrentIndex(0 if rows else 1)
             w.file_notice.setText(f'{offset+1}–{offset+len(w.file_rows)} kayıt' if rows else 'Kayıt bulunamadı.'); w.file_notice.show(); return
         w._list_cache['files']=cache
         w.file_rows=rows[:100]; w.file_model.clear()
         for fid,path,name,ext,state,error,source in w.file_rows:
             item=QStandardItem(f'{name}\n{path}\n{STATUS.get(state,state)} • {error or ""} • Kaynak: {source}')
             item.setEditable(False); item.setData(path,Qt.UserRole+1); w.file_model.appendRow(item)
+        if hasattr(w, 'file_panel'): w.file_panel.setCurrentIndex(0 if rows else 1)
         w._dosya_ayrinti()
         esleme={row[1]: i for i,row in enumerate(w.file_rows)}
         w._list_gorselleri(w.file_model,esleme,'_dosya_thumb_loader')
@@ -258,8 +265,12 @@ def show_ocr_review(w):
     retry_file = QPushButton(t("Belgeyi yeniden oku"))
     cancel = QPushButton(t("İptal"))
     cancel.hide()
+    action_row = QHBoxLayout()
+    action_row.setSpacing(8)
     for button in (preview, retry_page, retry_file, cancel):
-        dialog.controls.addWidget(button)
+        action_row.addWidget(button)
+    action_row.addStretch(1)
+    dialog.layout().addLayout(action_row)
     cancelled = threading.Event()
     dialog.finished.connect(cancelled.set)
     cancel.clicked.connect(cancelled.set)
@@ -343,11 +354,13 @@ def show_scan_summary(w, run_ids):
     dialog.previous.setEnabled(False)
     dialog.next.setEnabled(False)
     dialog.description.setText(t("Kayıtlar yükleniyor…"))
-    count_bar = QHBoxLayout()
-    dialog.layout().insertLayout(1, count_bar)
     note = QLabel()
     note.setWordWrap(True)
-    count_bar.addWidget(note)
+    note.setProperty("ikincil", True)
+    dialog.layout().insertWidget(1, note)
+    count_bar = QHBoxLayout()
+    count_bar.setSpacing(6)
+    dialog.layout().insertLayout(2, count_bar)
 
     def ready(summary):
         if dialog.closed:
@@ -361,16 +374,24 @@ def show_scan_summary(w, run_ids):
         if not summary["scope_complete"]:
             messages.append(t("Tarama kapsamı kısmi. Eksik belgeler için kesin sayım yapılamadı."))
         note.setText(" ".join(messages))
+        note.setVisible(bool(messages))
         counts = summary["counts"]
+        tab_buttons = {}
 
         def category(kind):
+            for k_name, btn in tab_buttons.items():
+                btn.setChecked(k_name == kind)
             dialog.read = lambda con, offset: scan_summary.list_changes(con, run_ids, kind, offset)
             dialog.load()
 
         for kind, title in SCAN_LABELS.items():
             button = QPushButton(f"{t(title)} ({counts[kind]})")
+            button.setCheckable(True)
+            button.setProperty("kucuk", True)
             button.clicked.connect(lambda _checked=False, kind=kind: category(kind))
+            tab_buttons[kind] = button
             count_bar.addWidget(button)
+        count_bar.addStretch(1)
         category(next((kind for kind in SCAN_LABELS if counts[kind]), "new"))
 
     job(w, dialog.job_key + "-counts", lambda con: scan_summary.summary(con, run_ids),
@@ -408,5 +429,7 @@ def refresh_history(w):
             ozet=history_filter_caption(history.read_filters(f))
             item=QStandardItem(q+'\n'+ozet); item.setEditable(False); item.setData(qid); item.setData((q,f),Qt.UserRole+1); w.gecmis_model.appendRow(item)
         w.gecmis_sayi.setText(f'{len(rows)} {t("arama")}')
+        if hasattr(w, 'gecmis_panel'):
+            w.gecmis_panel.setCurrentIndex(0 if rows else 1)
         w._gecmis_ayrinti()
     job(w,'history',history.list_all,ready)

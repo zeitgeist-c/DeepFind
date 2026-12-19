@@ -16,6 +16,18 @@ LEGACY_IDENTITY = "Evrakci"
 _SETTINGS_APP = "Appearance"
 
 
+def appearance_settings():
+    """Return QSettings backed by a local INI file in portable mode, else OS store."""
+    from PySide6.QtCore import QSettings
+    from . import paths
+
+    if paths.is_portable():
+        ini_path = paths.settings_file()
+        ini_path.parent.mkdir(parents=True, exist_ok=True)
+        return QSettings(str(ini_path), QSettings.Format.IniFormat)
+    return QSettings(APP_IDENTITY, _SETTINGS_APP)
+
+
 def migrate_qsettings() -> str | None:
     """Copy the pre-rename QSettings file to the new identity, once."""
     try:
@@ -74,6 +86,10 @@ def migrate_autostart() -> str | None:
 
 def migrate_all() -> list[str]:
     """Run every identity migration; returns human-readable notes."""
+    from . import paths
+
+    if paths.is_portable():
+        return []
     notes = []
     for fn in (migrate_qsettings, migrate_autostart):
         try:

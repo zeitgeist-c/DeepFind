@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+- Portable mode: `DeepFind-0.11.0-portable.zip` ships with `portable.flag`, storing the vault, settings (`settings.ini`), logs, thumbnails, and backups in `PortableData` next to the executable without writing to `%LOCALAPPDATA%` or the Windows Registry (autostart and Inno self-updater are disabled in portable mode).
+- Reliability & bug fixes: safe close/exit tracking for update and thumbnail `QThread`s, `UpdateError` handling in update handoff, full UI/cache/watcher refresh after backup restore, context-managed startup flag read, OCR worker subprocess cleanup and `EOFError` handling, `taskkill` error safety, WAL checkpoint and stale `-wal`/`-shm` removal before atomic restore/conversion, Windows case-insensitive missing-file checks, `InterruptedError` propagation and locked `Oturum.close()` in the embedding engine, dead thumbnail worker cleanup, and relative vault path/connection-close fixes in the CLI.
+- UI & design fixes: added the missing Settings `Save` button, unified the embedding backend selector, fixed Preview layout blank gap and PDF `IconMode` page rail, repaired index-text toggle restoration and reset, fixed `CardDelegate`/`GridDelegate` line spacing and clipping, improved light/dark progress bar text contrast, added `:disabled`/`:focus`/`:checked:hover` states and monospace query warning styling, added missing `EmptyState` views, wired live Scan stat-strip updates, aligned Search controls with a scrollable right detail pane, and refined dialog button bars and left-rail alignment.
+
 ## 0.10.19
 - Page-level result jump: results carry page and passage, and Enter opens the preview at the matching PDF page.
 - Query-free filtering: search by type, date and folder without a ready model, with combined filters, paging and saved-search restore (legacy databases migrate in place).

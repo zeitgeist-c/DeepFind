@@ -163,7 +163,7 @@ def retry(con, vault_path, file_id, *, page=None, revision_id=None, stop=None,
             result = "cancelled"
         except TimeoutError:
             result = queue.fail(con, job_id, "PROCESS_TIMEOUT")
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, EOFError):
             result = queue.fail(con, job_id, "OCR_FAILED")
         finally:
             if session is not None:

@@ -112,10 +112,9 @@ def seed_language_from_installer(app=None):
     Returns the adopted code, or None when there is nothing to adopt (a
     language is already saved, or no installer file exists).
     """
-    from PySide6.QtCore import QSettings
     from . import identity
     try:
-        if QSettings(identity.APP_IDENTITY, "Appearance").contains("language"):
+        if identity.appearance_settings().contains("language"):
             return None
     except Exception:
         return None
@@ -127,7 +126,7 @@ def seed_language_from_installer(app=None):
     except Exception:
         return None
     try:
-        QSettings(identity.APP_IDENTITY, "Appearance").setValue("language", kod)
+        identity.appearance_settings().setValue("language", kod)
     except Exception:
         pass
     set_language(kod)
@@ -406,10 +405,11 @@ QLabel[baslik="true"][hero="true"] {{ font-size: 29px; font-weight: 700; }}
 QLabel[baslik="true"] {{ font-size: 20px; font-weight: 700; color: {p['metin']}; }}
 QLabel[ikincil="true"] {{ color: {p['ikincil']}; }}
 QLabel[uyari="true"] {{ color: {p['uyari']}; background: {p['uyari_tint']};
- border: 1px solid {p['uyari']}; border-radius: 8px; padding: 7px 11px; font-size: 12.5px; }}
+ border: 1px solid {p['uyari']}; border-radius: 8px; padding: 7px 11px; font-size: 12px; }}
 QLabel[hata="true"] {{ color: {p['hata']}; }}
 QLabel#sorguUyari {{ color: {p['hata']}; background: {p['hata_tint']};
- border: 1px solid {p['hata']}; border-radius: 8px; padding: 8px 12px; }}
+ border: 1px solid {p['hata']}; border-radius: 8px; padding: 8px 12px;
+ font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 12px; }}
 QLabel[basari="true"] {{ color: {p['basari']}; font-weight: 600; }}
 QLabel#step {{ color: {p['ray_ikincil']}; padding: 9px 12px; border-radius: 8px;
  border-left: 3px solid transparent; }}
@@ -425,7 +425,7 @@ QLabel[pill="true"] {{ color: {p['marka']}; background: {p['marka_tint']};
  font-size: 12px; font-weight: 600; }}
 QLabel[sayac="true"] {{ color: {p['ikincil']}; background: {p['yuzey3']};
  border: 1px solid {p['sinir']}; padding: 2px 9px; border-radius: 10px;
- font-size: 11.5px; font-weight: 600; }}
+ font-size: 12px; font-weight: 600; }}
 
 /* -- girdiler -- */
 QListWidget, QListView, QTreeView, QTableWidget, QTextBrowser, QLineEdit, QComboBox,
@@ -436,6 +436,9 @@ QLineEdit:hover, QComboBox:hover, QTimeEdit:hover, QSpinBox:hover {{
  border-color: {p['sinir_guclu']}; }}
 QLineEdit:focus, QComboBox:focus, QTimeEdit:focus, QSpinBox:focus, QPlainTextEdit:focus,
 QTextBrowser:focus {{ border: 1.5px solid {p['marka']}; }}
+QLineEdit:disabled, QComboBox:disabled, QTimeEdit:disabled, QSpinBox:disabled,
+QPlainTextEdit:disabled {{ color: {p['ikincil']}; background: {p['yuzey2']};
+ border-color: {p['sinir']}; }}
 QLineEdit#search {{ min-height: 36px; padding: 9px 15px; font-size: 15px;
  border-radius: 11px; border: 1.5px solid {p['sinir']}; }}
 QLineEdit#search:hover {{ border-color: {p['sinir_guclu']}; }}
@@ -460,6 +463,8 @@ QPushButton:hover {{ background: {p['yuzey2']}; border-color: {p['sinir_guclu']}
 QPushButton:pressed {{ background: {p['yuzey3']}; }}
 QPushButton:checked {{ background: {p['marka_tint']}; color: {p['marka']};
  border-color: {p['marka_sinir']}; }}
+QPushButton:checked:hover {{ background: {p['secili']}; border-color: {p['marka']}; }}
+QPushButton:focus {{ border-color: {p['marka']}; }}
 QPushButton:default, QPushButton[birincil="true"] {{ background: {p['marka']};
  color: {p['buton_metin']}; border: 1px solid transparent; }}
 QPushButton:default:hover, QPushButton[birincil="true"]:hover {{ background: {p['marka_hover']};
@@ -467,10 +472,14 @@ QPushButton:default:hover, QPushButton[birincil="true"]:hover {{ background: {p[
 QPushButton[ghost="true"] {{ background: transparent; border: 1px solid transparent;
  color: {p['marka']}; font-weight: 600; }}
 QPushButton[ghost="true"]:hover {{ background: {p['marka_tint']}; border-color: transparent; }}
+QPushButton[ghost="true"]:disabled {{ background: transparent; border-color: transparent;
+ color: {p['ikincil']}; }}
 QPushButton[tehlike="true"] {{ background: transparent; color: {p['hata']};
  border: 1px solid {p['sinir']}; }}
 QPushButton[tehlike="true"]:hover {{ border-color: {p['hata']}; background: {p['hata_tint']}; }}
-QPushButton[kucuk="true"] {{ padding: 5px 11px; font-size: 12.5px; border-radius: 7px; }}
+QPushButton[tehlike="true"]:disabled {{ background: transparent; color: {p['ikincil']};
+ border-color: {p['sinir']}; }}
+QPushButton[kucuk="true"] {{ padding: 5px 11px; font-size: 12px; border-radius: 7px; }}
 QPushButton[dar="true"] {{ padding: 5px 8px; }}
 QPushButton[segment="true"] {{ background: transparent; border: 1px solid transparent;
  border-radius: 7px; padding: 4px 7px; }}
@@ -508,9 +517,12 @@ QFrame#rail QPushButton:hover {{ background: {p['ray_hover']}; color: {p['ray_me
 
 /* -- seçim kutuları ve radyo -- */
 QCheckBox {{ spacing: 9px; padding: 4px 0; outline: none; }}
+QCheckBox:disabled {{ color: {p['ikincil']}; }}
+QCheckBox:focus::indicator, QRadioButton:focus::indicator {{ border-color: {p['marka']}; }}
 QCheckBox::indicator {{ width: 18px; height: 18px; border: 1.5px solid {p['sinir_guclu']};
  border-radius: 5px; background: {p['panel']}; }}
 QCheckBox::indicator:hover {{ border-color: {p['marka']}; }}
+QCheckBox::indicator:disabled {{ background: {p['yuzey2']}; border-color: {p['sinir']}; }}
 QCheckBox::indicator:checked {{ background: {p['marka']}; border-color: {p['marka']};
  image: url("{assets}/{check}"); }}
 QRadioButton {{ spacing: 10px; padding: 4px 0; font-weight: 600; outline: none; }}
@@ -524,6 +536,10 @@ QRadioButton::indicator:checked {{ border: 5px solid {p['marka']}; background: {
 QProgressBar {{ border: none; background: {p['yuzey3']}; border-radius: 4px;
  min-height: 6px; max-height: 6px; color: {p['metin']}; font-size: 12px; font-weight: 600; }}
 QProgressBar::chunk {{ background: {p['marka']}; border-radius: 4px; }}
+QProgressBar[labeledBar="true"] {{ border: none; background: {p['yuzey3']};
+ color: {p['metin']}; font-size: 12px; font-weight: 600; text-align: center; }}
+QProgressBar[labeledBar="true"]::chunk {{ background: {p['marka_tint']};
+ border: 1px solid {p['marka_sinir']}; }}
 QStatusBar {{ background: {p['panel']}; color: {p['ikincil']};
  border-top: 1px solid {p['sinir']}; font-size: 12px; padding: 2px 8px; }}
 QStatusBar::item {{ border: none; }}
@@ -557,10 +573,9 @@ def restore_saved_language(app=None):
     language from settings, otherwise a language chosen at runtime (or an
     installer-seeded one) is silently reverted.
     """
-    from PySide6.QtCore import QSettings
     from . import identity
     try:
-        kayitli = QSettings(identity.APP_IDENTITY, "Appearance").value("language")
+        kayitli = identity.appearance_settings().value("language")
     except Exception:
         kayitli = None
     kod = resolve_language(kayitli or DEFAULT_LANGUAGE)
@@ -573,10 +588,9 @@ def restore_saved_language(app=None):
 def apply(app, mode: str) -> str:
     """Apply the theme, return the resolved name (system->light/dark)."""
     from PySide6.QtGui import QStyleHints
-    from PySide6.QtCore import QSettings
     from . import identity
     install_language(app, language())
-    QSettings(identity.APP_IDENTITY, "Appearance").setValue("theme", mode)
+    identity.appearance_settings().setValue("theme", mode)
     app.setProperty("deepfind_theme_mode", mode)
     if not getattr(app, "_deepfind_scheme_connected", False):
         app.styleHints().colorSchemeChanged.connect(

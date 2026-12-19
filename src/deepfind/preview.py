@@ -96,6 +96,7 @@ class Onizleme(QWidget):
         self._fallback = ""
         # page rail state
         self._ray_loader = None
+        self._durdurulan_raylar = []
         self._ray_yuklenen = 0
         self._ray_toplam = 0
         self._ray_pixmaps = {}
@@ -150,7 +151,7 @@ class Onizleme(QWidget):
         self.sonra.setAccessibleName("Sonraki sayfa")
         self.sonra.setToolTip(t("Sonraki sayfa (Sağ ok)"))
         self.sayfa_no = QSpinBox()
-        self.sayfa_no.setFixedWidth(70)
+        self.sayfa_no.setMinimumWidth(84)
         self.sayfa_no.setAccessibleName(t("Sayfa numarası"))
         self.sayfa_no.setMinimum(1)
         nav.addWidget(self.once)
@@ -198,8 +199,14 @@ class Onizleme(QWidget):
         self.ray = QListWidget()
         self.ray.setObjectName("pageRail")
         self.ray.setFixedWidth(98)
+        self.ray.setViewMode(QListWidget.IconMode)
+        self.ray.setFlow(QListWidget.TopToBottom)
+        self.ray.setWrapping(False)
+        self.ray.setMovement(QListWidget.Static)
+        self.ray.setResizeMode(QListWidget.Adjust)
         self.ray.setIconSize(QSize(58, 74))
-        self.ray.setSpacing(3)
+        self.ray.setGridSize(QSize(82, 102))
+        self.ray.setSpacing(4)
         self.ray.setUniformItemSizes(True)
         self.ray.setAccessibleName(t("Sayfa küçük resimleri"))
         self.ray.setToolTip(t("Sayfaya gitmek için küçük resme tıklayın"))
@@ -319,14 +326,22 @@ class Onizleme(QWidget):
         self.baslik.setText(t("Önizleme"))
         self.bilgi.setText("")
         self.metin.clear()
+        if hasattr(self, "govde"):
+            self.govde.hide()
         self.goruntu.hide()
         self.canvas.hide()
         self.tablo.hide()
         self.metin.hide()
+        if hasattr(self, "index_button"):
+            self.index_button.setText(t('İndeks metnini göster'))
+            self.index_button.hide()
         self.empty.show()
 
     def busy(self):
-        return bool(self._threads)
+        self._durdurulan_raylar = [
+            th for th in getattr(self, "_durdurulan_raylar", []) if th.isRunning()
+        ]
+        return bool(self._threads) or bool(self._durdurulan_raylar)
 
     def closeEvent(self, ev):
         """Finish the running render worker threads as the window closes.
@@ -475,12 +490,18 @@ size change" would loop, because render hides then shows the canvas."""
         for thread in self._threads:
             thread.stop.set()
         if kind == "pdf":
+            if hasattr(self, "govde"):
+                self.govde.hide()
             self.canvas.hide()
             self.goruntu.hide()
             self.metin.hide()
+            self.tablo.hide()
             self.yukleme_yazisi.setText(t("PDF sayfası açılıyor…"))
             self.yukleme.show()
         else:
+            if hasattr(self, "govde"):
+                self.govde.hide()
+            self.tablo.hide()
             self.metin.show()
             self.metin.setPlainText(t("Önizleme hazırlanıyor…"))
         worker = PreviewWorker(kind, args, self._generation, self._expected, self)
@@ -500,8 +521,12 @@ size change" would loop, because render hides then shows the canvas."""
         self.yukleme.hide()
         if self._index_view: return
         if "error" in message:
+            if hasattr(self, "govde"):
+                self.govde.hide()
             self.goruntu.hide()
             self.metin.show()
+            if hasattr(self, "index_button"):
+                self.index_button.show()
             self.metin.setPlainText(self._fallback or t("Önizleme metni bulunamadı."))
             if message.get("kind") == "pdf":
                 durum = t("arama özeti gösteriliyor") if self._fallback else t("arama özeti de bulunamadı")
@@ -514,6 +539,8 @@ size change" would loop, because render hides then shows the canvas."""
             self.uyari.setText(t("Kaynak değişti. Önizleme güncel dosyadır; indeks metni önceki sürüme ait olabilir."))
             self.uyari.show()
         self.metin.hide()
+        if hasattr(self, "index_button"):
+            self.index_button.show()
         result = message["result"]
         if message["kind"] in ('pdf','image'):
             self._sayfa, self._toplam = result["number"], result["total"]
@@ -525,6 +552,9 @@ size change" would loop, because render hides then shows the canvas."""
                        result["width"] * 3, QImage.Format_RGB888).copy()
             self._orijinal = QPixmap.fromImage(q)
             self._son_kind = message["kind"]
+            self.tablo.hide()
+            if hasattr(self, "govde"):
+                self.govde.show()
             self.goruntu.show()
             self.canvas.show()
             if message["kind"] == "pdf":
@@ -533,6 +563,9 @@ size change" would loop, because render hides then shows the canvas."""
                 self._ray_guncelle()
             self._yerlestir()
         else:
+            self._son_kind = "excel"
+            if hasattr(self, "govde"):
+                self.govde.hide()
             self.tablo.show()
             self.tablo.clear()
             rows = result["rows"]
@@ -550,7 +583,16 @@ size change" would loop, because render hides then shows the canvas."""
         yukleyici = getattr(self, "_ray_loader", None)
         if yukleyici is not None:
             yukleyici.durdur()
-            yukleyici.wait(3000)
+            if not yukleyici.wait(3000) and yukleyici.isRunning():
+                if not hasattr(self, "_durdurulan_raylar"):
+                    self._durdurulan_raylar = []
+                if yukleyici not in self._durdurulan_raylar:
+                    self._durdurulan_raylar.append(yukleyici)
+                    def _ray_temizle(r_ref=yukleyici):
+                        if r_ref in self._durdurulan_raylar:
+                            self._durdurulan_raylar.remove(r_ref)
+                        r_ref.deleteLater()
+                    yukleyici.finished.connect(_ray_temizle)
             self._ray_loader = None
 
     def _ray_kur(self, toplam):
@@ -575,7 +617,8 @@ size change" would loop, because render hides then shows the canvas."""
         isler = []
         for sira in range(self._ray_yuklenen + 1, self._ray_yuklenen + adet + 1):
             item = QListWidgetItem(str(sira))
-            item.setSizeHint(QSize(64, 82))
+            item.setSizeHint(QSize(74, 96))
+            item.setTextAlignment(Qt.AlignHCenter | Qt.AlignBottom)
             item.setToolTip(f"Sayfa {sira}")
             item.setData(Qt.UserRole, sira)
             self.ray.addItem(item)
@@ -631,15 +674,25 @@ size change" would loop, because render hides then shows the canvas."""
 
     def _show_index(self):
         if self._index_view:
-            # The same button goes back: return to the page view.
+            # The same button goes back: return to the active document view.
             self._index_view = False
             self.metin.hide()
             self.index_button.setText(t('İndeks metnini göster'))
-            if self._path and self._path.lower().endswith(".pdf") and self._orijinal is not None:
+            if self._son_kind in ("pdf", "image") and self._orijinal is not None:
+                if hasattr(self, "govde"):
+                    self.govde.show()
                 self.goruntu.show()
                 self.canvas.show()
+            elif self._son_kind == "excel":
+                if hasattr(self, "govde"):
+                    self.govde.hide()
+                self.tablo.show()
+            else:
+                self.metin.show()
             return
         self._index_view = True
+        if hasattr(self, "govde"):
+            self.govde.hide()
         self.canvas.hide(); self.tablo.hide(); self.goruntu.hide(); self.metin.show()
         self.index_button.setText(t('Sayfa görüntüsüne dön'))
         self.metin.setPlainText(self._fallback or 'İndeks metni bulunamadı.')
@@ -688,6 +741,8 @@ size change" would loop, because render hides then shows the canvas."""
         elif ext in ('.jpg','.jpeg','.png','.tif','.tiff'): self._start('image',(self._path,self._result.get('page') or 1))
 
     def _metin_goster(self, con, path):
+        if hasattr(self, "govde"):
+            self.govde.hide()
         self.goruntu.hide()
         self.tablo.hide()
         self.pdf_nav.hide()

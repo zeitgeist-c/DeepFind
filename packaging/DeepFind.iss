@@ -119,12 +119,12 @@ korean.FetchModel=첫 실행 시 시맨틱 검색 모델 다운로드(약 296 MB
 
 [Files]
 #ifdef AdayKaynak
-Source: "{#AdayKaynak}\*"; DestDir: "{app}"; Excludes: "_internal\embedding\embeddinggemma-2-Q8_0.gguf"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#AdayKaynak}\*"; DestDir: "{app}"; Excludes: "_internal\embedding\embeddinggemma-2-Q8_0.gguf,portable.flag"; Flags: ignoreversion recursesubdirs createallsubdirs
 #else
 #ifdef TestInstall
-Source: "..\dist\{#AppName}-{#AppVersion}\*"; DestDir: "{app}"; Excludes: "_internal\embedding\embeddinggemma-2-Q8_0.gguf"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\{#AppName}-{#AppVersion}\*"; DestDir: "{app}"; Excludes: "_internal\embedding\embeddinggemma-2-Q8_0.gguf,portable.flag"; Flags: ignoreversion recursesubdirs createallsubdirs
 #else
-Source: "..\build\package-work\{#AppName}-{#AppVersion}\*"; DestDir: "{app}"; Excludes: "_internal\embedding\embeddinggemma-2-Q8_0.gguf"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\package-work\{#AppName}-{#AppVersion}\*"; DestDir: "{app}"; Excludes: "_internal\embedding\embeddinggemma-2-Q8_0.gguf,portable.flag"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 #endif
 #ifndef UpdatePackage

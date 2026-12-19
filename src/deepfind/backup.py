@@ -269,17 +269,28 @@ def restore_replace(vault_path: str, password: str | None, backup_path: str,
             for rule in korunan:
                 exc.add_and_purge(dst, rule)
             dst.commit()
+            try:
+                dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except Exception:
+                pass
         finally:
             dst.close()
         checked = verify_backup(staged)
         if not checked["ok"]:
             raise RuntimeError(t("staging doğrulanamadı; mevcut kasa korunuyor"))
+        for sidecar in (vault_path + "-wal", vault_path + "-shm",
+                        staged + "-wal", staged + "-shm"):
+            try:
+                Path(sidecar).unlink(missing_ok=True)
+            except OSError:
+                pass
         os.replace(staged, vault_path)
     finally:
-        try:
-            Path(staged).unlink(missing_ok=True)
-        except OSError:
-            pass
+        for leftover in (staged, staged + "-wal", staged + "-shm"):
+            try:
+                Path(leftover).unlink(missing_ok=True)
+            except OSError:
+                pass
     return {"kasa": vault_path, "rollback": rollback if rollback_alindi else None,
             "yedek_counts": v["counts"], "kasa_counts": checked["counts"],
             "korunan_kurallar": korunan}

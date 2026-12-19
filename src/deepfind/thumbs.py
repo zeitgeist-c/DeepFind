@@ -159,6 +159,8 @@ An empty file string means production failed (the UI falls back to an icon)."""
                 hedef = hedef_yolu(kaynak, st[0], st[1], tur)
                 try:
                     if oturum is None or not oturum.alive():
+                        if oturum is not None:
+                            oturum.kill()
                         oturum = workers.WorkerSession()
                     oturum.call("thumb", (kaynak, hedef, piksel, sayfa),
                                 timeout=45, stop=self._dur.is_set)

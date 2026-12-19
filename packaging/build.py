@@ -68,7 +68,7 @@ def finish_release(artifacts, staging):
     if release.is_symlink() or release.is_junction():
         raise RuntimeError(f"Release directory must be inside the project: {release}")
 
-    managed = re.compile(r"(?:DeepFind-\d+\.\d+\.\d+\.(?:exe|zip|deepfind)|SHA256-\d+\.\d+\.\d+\.txt)")
+    managed = re.compile(r"(?:DeepFind-\d+\.\d+\.\d+(?:-portable)?\.(?:exe|zip|deepfind)|SHA256-\d+\.\d+\.\d+\.txt)")
     previous = [path for path in release.iterdir()
                 if path.is_file() and not path.is_symlink() and managed.fullmatch(path.name)]
     installed = []
@@ -205,13 +205,55 @@ def build(stem, cikti, aday, asama, asamalari, etkilesimli):
         if (ROOT / name).is_file():
             shutil.copyfile(ROOT / name, package / name)
     (package / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    destination = cikti / (stem + ".zip")
+    # Build portable ZIP with portable.flag injected directly into the archive
+    # (never write portable.flag into `package`, which Inno Setup packages for installed users).
+    destination = cikti / (stem + "-portable.zip")
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in package.rglob("*"):
-            if path.is_file():
+            if path.is_file() and path.name != "portable.flag":
                 archive.write(path, path.relative_to(package.parent))
+        archive.writestr(
+            f"{stem}/portable.flag",
+            "DeepFind Portable Mode\nAll vault data, settings, logs, and backups stay in PortableData next to the EXE.\n",
+        )
     digest = sha256(destination)
     print(json.dumps({"package": str(destination), "sha256": digest}, ensure_ascii=False))
+    if "smoke" in asamalari:
+        with tempfile.TemporaryDirectory(prefix="deepfind-portable-smoke-") as ptemp:
+            ptemp_path = Path(ptemp)
+            extract_dir = ptemp_path / "app"
+            iso_local = ptemp_path / "isolated-localappdata"
+            iso_local.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(destination, "r") as archive:
+                archive.extractall(extract_dir)
+            portable_exe = extract_dir / stem / (stem + ".exe")
+            assert portable_exe.is_file(), f"portable exe missing: {portable_exe}"
+            assert (extract_dir / stem / "portable.flag").is_file(), "portable.flag missing in ZIP"
+            psmoke_report = ptemp_path / f"deepfind-portable-smoke-{__version__}.json"
+            penv = os.environ.copy()
+            penv["LOCALAPPDATA"] = str(iso_local)
+            pproc = subprocess.run(
+                [str(portable_exe), "--package-smoke", str(psmoke_report)],
+                capture_output=True, text=True, timeout=900, env=penv,
+            )
+            try:
+                prapor = json.loads(psmoke_report.read_text(encoding="utf-8"))
+            except Exception:
+                prapor = {"ok": False, "stage": f"portable-report-unreadable exit={pproc.returncode}"}
+            expected_data_root = (extract_dir / stem / "PortableData").resolve()
+            app_leaks = [p.name for p in iso_local.iterdir()
+                         if p.name.lower() in ("deepfind", "evrakci")]
+            if (pproc.returncode != 0 or not prapor.get("ok")
+                    or not prapor.get("portable")
+                    or Path(prapor.get("data_root", "")).resolve() != expected_data_root
+                    or app_leaks):
+                raise RuntimeError(
+                    f"portable smoke failed: {prapor} | "
+                    f"localappdata_leaks={app_leaks} | "
+                    f"localappdata_entries={[p.name for p in iso_local.iterdir()]} | "
+                    f"{(pproc.stderr or '')[-500:]}"
+                )
+            print(json.dumps({"portable_smoke": "ok", "data_root": str(expected_data_root)}, ensure_ascii=False))
     if "iscc" in asamalari:
         # Kurulum (Inno Setup): taze kurulumlar icin tek EXE.
         iscc = os.environ.get("INNO_ISCC", r"C:\tmp\Inno\ISCC.exe")

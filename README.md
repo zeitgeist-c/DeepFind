@@ -160,11 +160,11 @@ Four groups.
 
 ## Install
 
-1. Download `DeepFind-<version>.exe` from [Releases](https://github.com/zeitgeist-c/DeepFind/releases/latest).
-2. Run it. The installer carries the text model, the Vulkan/CPU engines and the OCR components, so search works offline immediately.
-3. Choose a vault password and at least one folder on first launch.
+1. Download `DeepFind-<version>.exe` (installer) or `DeepFind-<version>-portable.zip` (portable) from [Releases](https://github.com/zeitgeist-c/DeepFind/releases/latest).
+2. Run the installer, or extract the portable ZIP to a writable folder and launch `DeepFind-<version>.exe`. Both bundles carry the text model, the Vulkan/CPU engines and the OCR components, so search works offline immediately.
+3. Choose at least one folder on first launch.
 
-A ZIP is published for older clients. The `_internal` and `licenses` folders must stay next to the EXE — the EXE alone will not run. Updating from a ZIP installation switches to the full installer.
+The portable ZIP contains `portable.flag`, which keeps the vault, settings (`settings.ini`), logs, thumbnails and backups inside `PortableData` next to the EXE without touching `%LOCALAPPDATA%` or the Windows Registry (autostart and the Inno self-updater are disabled in portable mode). The `_internal`, `licenses` and `portable.flag` files must stay next to the EXE.
 
 Updates run from *Settings → Updates*: a daily silent check, SHA-256 verified download, install over the same directory through a fixed AppId, shortcuts and uninstaller preserved. A failed install offers a path back to the previous program; the live vault is never modified by the installer.
 
@@ -214,7 +214,7 @@ $env:PYTHONPATH = 'src'
 
 `packaging/fetch_engine.py` downloads the official model and engine versions into the project's `build/embedding` area and verifies their digests. BF16 is for developer comparison only; Q8_0 ships.
 
-The version has a single source: `src/deepfind/version.py` (currently `0.10.19`).
+The version has a single source: `src/deepfind/version.py` (currently `0.11.0`).
 
 Do not pass a real vault password on the command line.
 

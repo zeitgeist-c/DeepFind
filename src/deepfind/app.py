@@ -14,7 +14,7 @@ from bisect import bisect_right
 from pathlib import Path
 
 from PySide6.QtCore import (QObject, QThread, QTimer, Signal, Slot, Qt,
-                            QTime, QSettings, QRect, QSize, QItemSelection, QItemSelectionModel)
+                            QTime, QRect, QSize, QItemSelection, QItemSelectionModel)
 from PySide6.QtCore import QUrl
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QAction, QStandardItem, QStandardItemModel, QColor, QPixmap
@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (QApplication, QAbstractItemView, QCheckBox, QComb
 
 from . import backup as backup_mod
 from . import coordinator, exclusions, history as hist_mod
-from . import identity, migrate, rank, scheduler as sched, theme, vault, diagnostics, thumbs, sorgu
+from . import identity, migrate, paths, rank, scheduler as sched, theme, vault, diagnostics, thumbs, sorgu
 from . import scan as scan_mod, scan_summary
 from . import update as update_mod
 from .preview import Onizleme
@@ -71,6 +71,13 @@ class RailDelegate(QStyledItemDelegate):
     def __init__(self, rail, parent=None):
         super().__init__(parent)
         self.rail = rail
+        self._ikon_onbellek = {}
+
+    def _ikon(self, kind, color):
+        key = (kind, color)
+        if key not in self._ikon_onbellek:
+            self._ikon_onbellek[key] = theme.symbol_icon(kind, color)
+        return self._ikon_onbellek[key]
 
     def sizeHint(self, option, index):
         return QSize(48 if self.rail._collapsed else 210, 40)
@@ -96,7 +103,7 @@ class RailDelegate(QStyledItemDelegate):
         row = index.row()
         kind = self._KINDS[row] if 0 <= row < len(self._KINDS) else "document"
         icon_color = p["marka"] if selected else p["ray_ikincil"]
-        icon = theme.symbol_icon(kind, icon_color)
+        icon = self._ikon(kind, icon_color)
         size = self.rail.nav.iconSize()
         if self.rail._collapsed:
             x = int(rect.center().x() - size.width() / 2)
@@ -517,6 +524,7 @@ class AnaPencere(QMainWindow):
         self._guncelleme_thread = None
         self._guncelleme_info = None
         self._guncelleme_sessiz = False
+        self._durdurulan_threadler = []
         self._jobs=[]
         self._job_keys={}
         self._job_pending={}
@@ -572,15 +580,15 @@ class AnaPencere(QMainWindow):
         self._tema_yenile()
         # Collect update leftovers (except the working folder) and the first silent
         # run the check after 30 s: never delay program launch.
-        try:
-            update_mod.temizle(aktif_klasor=os.path.dirname(os.path.abspath(sys.executable)))
-        except Exception:
-            pass
-        QTimer.singleShot(1200, self._guncelleme_sonuc_bildir)
-        QTimer.singleShot(30_000, self._guncelleme_zamanli)
-        # When the update moved to a new folder, the startup entry points at the old path
-        # is possible; when a record exists, refresh to the live path (a closed record never opens).
         if self._guncelleme_yapilabilir():
+            try:
+                update_mod.temizle(aktif_klasor=os.path.dirname(os.path.abspath(sys.executable)))
+            except Exception:
+                pass
+            QTimer.singleShot(1200, self._guncelleme_sonuc_bildir)
+            QTimer.singleShot(30_000, self._guncelleme_zamanli)
+            # When the update moved to a new folder, the startup entry points at the old path
+            # is possible; when a record exists, refresh to the live path (a closed record never opens).
             try:
                 if sched.autostart_guncelle(identity.APP_IDENTITY, sys.executable, self.kasa_yolu):
                     diagnostics.record("autostart_refreshed")
@@ -630,8 +638,8 @@ class AnaPencere(QMainWindow):
 
     # -- updates: from the public release repo, under user control --
     def _guncelleme_yapilabilir(self):
-        """The update flow needs a real install; it never runs from source."""
-        return bool(getattr(sys, "frozen", False))
+        """The update flow needs a real install; it never runs from source or portable."""
+        return bool(getattr(sys, "frozen", False)) and not paths.is_portable()
 
     def _guncelleme_zamanli(self):
         # First silent check 30 s after launch; then once a day.
@@ -752,7 +760,7 @@ class AnaPencere(QMainWindow):
         try:
             update_mod.spawn_swap(os.getpid(), Path(klasor), Path(sys.executable),
                                   self.kasa_yolu, recovery=recovery)
-        except OSError as error:
+        except (OSError, update_mod.UpdateError) as error:
             diagnostics.record("update_spawn_failed", type(error).__name__)
             self.update_indir_btn.setVisible(True)
             self.update_iptal_btn.setVisible(False)
@@ -892,9 +900,12 @@ class AnaPencere(QMainWindow):
         self.preview_path.setProperty("ikincil", True)
         preview_layout.addWidget(self.preview_path)
         tools = QHBoxLayout()
-        for caption, callback in [('Yolu kopyala', self._copy_path), ('Klasörü aç', self._open_folder),
-                                  ('Dosyayı aç', self._open_file)]:
+        for caption, callback in [(t('Yolu kopyala'), self._copy_path), (t('Klasörü aç'), self._open_folder),
+                                  (t('Dosyayı aç'), self._open_file)]:
             button = QPushButton(caption)
+            button.setProperty("kucuk", True)
+            if callback == self._open_file:
+                button.setProperty("birincil", True)
             button.clicked.connect(callback)
             tools.addWidget(button)
         tools.addStretch(1)
@@ -1013,13 +1024,15 @@ so it walks every page on the stack."""
         self.rail_brand.setVisible(not self._collapsed)
         self.rail_toggle.setText("" if self._collapsed else t("Menüyü daralt"))
         self.rail_toggle.setIcon(theme.symbol_icon("right" if self._collapsed else "left"))
-        self.rail.layout().setContentsMargins(8 if self._collapsed else 18, 24, 8 if self._collapsed else 18, 20)
+        self.rail.layout().setContentsMargins(10 if self._collapsed else 12, 16, 10 if self._collapsed else 12, 14)
         self.rail_toggle.setToolTip(t("Menüyü genişlet") if self._collapsed else t("Menüyü daralt"))
+        self.rail_toggle.setStyleSheet("text-align: center; padding: 8px 4px;" if self._collapsed else "")
         for i, title in enumerate(ekranlar()):
             self.nav.item(i).setText("" if self._collapsed else title)
             self.nav.item(i).setToolTip(title)
         for button, title in self.rail_actions:
             button.setText("" if self._collapsed else title)
+            button.setStyleSheet("text-align: center; padding: 8px 4px;" if self._collapsed else "")
         self._scan_state(getattr(self, "_scan_status", "idle"))
         self.nav.viewport().update()
 
@@ -1030,7 +1043,7 @@ so it walks every page on the stack."""
             self._geometry_ready = True
             return
         area = screen.availableGeometry()
-        saved = QSettings(identity.APP_IDENTITY, "Appearance").value("main_geometry")
+        saved = identity.appearance_settings().value("main_geometry")
         if isinstance(saved, QRect) and saved.isValid():
             target = QRect(saved)
         else:
@@ -1051,7 +1064,7 @@ so it walks every page on the stack."""
 
     def _save_window_geometry(self):
         if self._geometry_ready and not self.isMaximized() and not self.isMinimized():
-            QSettings(identity.APP_IDENTITY, "Appearance").setValue("main_geometry", self.geometry())
+            identity.appearance_settings().setValue("main_geometry", self.geometry())
 
     def _open_preview(self,result):
         if self.con is None or self._locked: return
@@ -1238,10 +1251,11 @@ so it walks every page on the stack."""
         ust.addWidget(self.arama_kutu, 1)
         search = QPushButton(t("Ara"))
         search.setProperty("birincil", True)
-        search.setMinimumHeight(42)
+        search.setMinimumHeight(44)
         search.clicked.connect(lambda: self._ara_simdi())
         ust.addWidget(search)
         self.identifier_search = QPushButton(t("Belge numarası…"))
+        self.identifier_search.setMinimumHeight(44)
         self.identifier_search.clicked.connect(self._belge_numarasi_ara)
         ust.addWidget(self.identifier_search)
         k.addWidget(self.search_bar)
@@ -1418,13 +1432,14 @@ so it walks every page on the stack."""
         self.toplu_bar = QWidget()
         toplu = QHBoxLayout(self.toplu_bar)
         toplu.setContentsMargins(0, 0, 0, 0)
-        toplu.setSpacing(7)
+        toplu.setSpacing(4)
         self.secim_btnleri = []
         for etiket, adet, ipucu in ((t("Hiçbiri"), 0, t("Seçimi temizle")),
                                     (t("Sayfa"), 50, t("İlk 50 sonucu seç")),
                                     (t("Tümü"), -1, t("Tüm sonuçları seç"))):
             dugme = QPushButton(etiket)
             dugme.setProperty("kucuk", True)
+            dugme.setProperty("dar", True)
             dugme.setToolTip(ipucu)
             dugme.clicked.connect(lambda _c=False, n=adet: self._secim_ayarla(n))
             toplu.addWidget(dugme)
@@ -1434,16 +1449,19 @@ so it walks every page on the stack."""
         toplu.addStretch(1)
         self.toplu_etiket_btn = QPushButton(t("Etiketle"))
         self.toplu_etiket_btn.setProperty("kucuk", True)
+        self.toplu_etiket_btn.setProperty("dar", True)
         self.toplu_etiket_btn.setToolTip(t("Seçili belgelere tek işlemde etiket ekle"))
         self.toplu_etiket_btn.clicked.connect(lambda: self._toplu_etiket())
         toplu.addWidget(self.toplu_etiket_btn)
         self.toplu_etiket_sil_btn = QPushButton(t("Etiketi kaldır"))
         self.toplu_etiket_sil_btn.setProperty("kucuk", True)
+        self.toplu_etiket_sil_btn.setProperty("dar", True)
         self.toplu_etiket_sil_btn.setToolTip(t("Seçili belgelerden etiketi tek işlemde kaldır"))
         self.toplu_etiket_sil_btn.clicked.connect(lambda: self._toplu_etiket(kaldir=True))
         toplu.addWidget(self.toplu_etiket_sil_btn)
         self.toplu_csv_btn = QPushButton(t("Seçimi CSV"))
         self.toplu_csv_btn.setProperty("kucuk", True)
+        self.toplu_csv_btn.setProperty("dar", True)
         self.toplu_csv_btn.setToolTip(t("Yalnız seçili sonuçları CSV olarak indir"))
         self.toplu_csv_btn.clicked.connect(self._toplu_csv)
         toplu.addWidget(self.toplu_csv_btn)
@@ -1511,8 +1529,9 @@ so it walks every page on the stack."""
         al.setContentsMargins(16, 14, 16, 16)
         al.setSpacing(10)
         al.addWidget(bolum(t("Seçili evrak")))
-        self.secim_gorsel = GorselKutusu()
-        al.addWidget(self.secim_gorsel, 1)
+        self.secim_gorsel = GorselKutusu(minimum=(140, 140), maximum_height=340)
+        self.secim_gorsel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        al.addWidget(self.secim_gorsel)
         self.secim_ad = label(t("Henüz seçim yok"), "subheading")
         self.secim_ad.setWordWrap(True)
         al.addWidget(self.secim_ad)
@@ -1535,11 +1554,17 @@ so it walks every page on the stack."""
         self.secim_kopyala = QPushButton(t("Yol kopyala"))
         self.secim_kopyala.clicked.connect(self._copy_result_path)
         al.addWidget(self.secim_kopyala)
-        islik.addWidget(ayrinti)
+        al.addStretch(1)
+        ayrinti_kaydir = QScrollArea()
+        ayrinti_kaydir.setWidgetResizable(True)
+        ayrinti_kaydir.setFrameShape(QScrollArea.NoFrame)
+        ayrinti_kaydir.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        ayrinti_kaydir.setWidget(ayrinti)
+        islik.addWidget(ayrinti_kaydir)
         islik.setStretchFactor(0, 0)
         islik.setStretchFactor(1, 1)
         islik.setStretchFactor(2, 0)
-        islik.setSizes([240, 520, 260])
+        islik.setSizes([210, 420, 230])
         self.arama_islik = islik
         yuzey_layout.addWidget(islik)
         k.addWidget(yuzey, 1)
@@ -1658,13 +1683,27 @@ so it walks every page on the stack."""
 
     # -- thumbnails --
 
+    def _thread_izle(self, thread):
+        if thread is None:
+            return
+        if not hasattr(self, "_durdurulan_threadler"):
+            self._durdurulan_threadler = []
+        if thread.isRunning() and thread not in self._durdurulan_threadler:
+            self._durdurulan_threadler.append(thread)
+            def _temizle(t_ref=thread):
+                if t_ref in self._durdurulan_threadler:
+                    self._durdurulan_threadler.remove(t_ref)
+                t_ref.deleteLater()
+            thread.finished.connect(_temizle)
+
     def _thumblari_durdur(self):
         """Stop the running thumbnail loaders (search/lock transitions)."""
         for ad in ("_thumb_loader", "_buyuk_loader", "_dosya_thumb_loader"):
             yukleyici = getattr(self, ad, None)
             if yukleyici is not None:
                 yukleyici.durdur()
-                yukleyici.wait(3000)
+                if not yukleyici.wait(3000):
+                    self._thread_izle(yukleyici)
                 setattr(self, ad, None)
 
     # -- filter chips --
@@ -1885,7 +1924,8 @@ QPixmap is only ever built on the GUI thread."""
         onceki = getattr(self, slot, None)
         if onceki is not None:
             onceki.durdur()
-            onceki.wait(3000)
+            if not onceki.wait(3000):
+                self._thread_izle(onceki)
             setattr(self, slot, None)
         isler = [(yol, "s") for yol in list(esleme)[:40]
                  if self._gorsel_tur(os.path.splitext(yol)[1])]
@@ -1938,6 +1978,8 @@ QPixmap is only ever built on the GUI thread."""
         onceki = getattr(self, "_buyuk_loader", None)
         if onceki is not None:
             onceki.durdur()
+            if not onceki.wait(100) and onceki.isRunning():
+                self._thread_izle(onceki)
             self._buyuk_loader = None
         self._buyuk_path = path
         self._buyuk_pixmap = None
@@ -2502,7 +2544,10 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             item.setData(bool(akt), Qt.UserRole + 2)
             self.kok_model.appendRow(item)
         if hasattr(self, "tarama_root_count"):
-            self.tarama_root_count.setText(f"{len(self._kokler())} {t('kaynak klasörü')}")
+            adet = len(self._kokler())
+            self.tarama_root_count.setText(f"{adet} {t('kaynak klasörü')}")
+            if hasattr(self, "_stat_hucreleri"):
+                self._stat_hucreleri[0].deger.setText(str(adet))
         self.kok_panel.setCurrentIndex(0 if self.kok_model.rowCount() else 1)
         self.kaynak_sayi.setText(f"{len(rows)} {t('klasör')}")
         self.kaynak_sayi.setVisible(bool(rows))
@@ -2525,6 +2570,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         super().resizeEvent(event)
         QTimer.singleShot(0, self._source_layout)
         QTimer.singleShot(0,lambda:archive_ui.layout_cards(self))
+        if hasattr(self, "_toast") and self._toast.isVisible():
+            self._toast.yerlestir()
         if self._geometry_ready and not self.isMaximized():
             self._geometry_timer.start(500)
 
@@ -2541,7 +2588,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             orientation = Qt.Vertical if self.width() < 1200 else Qt.Horizontal
             if split.orientation() != orientation:
                 split.setOrientation(orientation)
-                split.setSizes([220, 440])
+                split.setSizes([220, 440] if orientation == Qt.Vertical else [520, 300])
         except RuntimeError:
             # Scheduled call while the window closes: the object may be gone.
             pass
@@ -2706,6 +2753,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         ])
         self.tarama_time = QLabel(scheduled_time)
         self._stat_durum = strip
+        self._stat_hucreleri = [strip.layout().itemAt(i).widget() for i in (0, 2, 4)]
         k.addWidget(strip)
         k.addSpacing(14)
 
@@ -2873,7 +2921,13 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.scan_history.setAccessibleName(t("Son tarama kayıtları"))
         self.scan_history.setMinimumHeight(140)
         self.scan_history.itemActivated.connect(self._scan_history_open_summary)
-        history_layout.addWidget(self.scan_history)
+        self.scan_history_panel = QStackedWidget()
+        self.scan_history_panel.addWidget(self.scan_history)
+        self.scan_history_panel.addWidget(EmptyState(
+            t("Henüz tarama kaydı yok"),
+            t("İlk tarama tamamlandığında özet ve değişiklikler burada görünür."),
+            "scan"))
+        history_layout.addWidget(self.scan_history_panel)
         self.scan_summary_button = QPushButton(t("Tarama değişiklikleri"))
         self.scan_summary_button.clicked.connect(self._scan_history_open_summary)
         history_layout.addWidget(self.scan_summary_button)
@@ -3277,6 +3331,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             "FROM scan_runs ORDER BY run_id DESC LIMIT 12"
         ).fetchall()
         self.scan_summary_button.setEnabled(bool(rows))
+        if hasattr(self, "scan_history_panel"):
+            self.scan_history_panel.setCurrentIndex(0 if rows else 1)
         names = {"complete": t("Tamamlandı"), "partial": t("Kısmi"), "cancelled": t("İptal edildi"),
                  "interrupted": t("Kesintiye uğradı"), "error": t("Hata")}
         for run_id, stamp, root, result, found, done, pending, failed, ocr_done, ocr_failed in rows:
@@ -3568,7 +3624,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.yedek_liste.setSpacing(2)
         self.yedek_panel = QStackedWidget()
         self.yedek_panel.addWidget(self.yedek_liste)
-        self.yedek_panel.addWidget(EmptyState("Arama bilgilerinizi koruyun", t("Henüz bir yedek yok. “Yedek oluştur” ile\nşifreli bir kopya saklayabilirsiniz."), "backup"))
+        self.yedek_panel.addWidget(EmptyState(t("Arama bilgilerinizi koruyun"), t("Henüz bir yedek yok. “Yedek oluştur” ile\nbu kasanın bir kopyasını saklayabilirsiniz."), "backup"))
         yuzey_layout.addWidget(self.yedek_panel, 1)
         k.addWidget(yuzey, 1)
         self.yedek_bilgi = QLabel(t("Yedekler bu bilgisayarda saklanır. Kaynak belgelerinizi içermez."))
@@ -3594,8 +3650,12 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.update_iptal_btn.clicked.connect(self._guncelleme_iptal)
         if not self._guncelleme_yapilabilir():
             self.update_denetle_btn.setVisible(False)
-            self.update_durum.setText(
-                t("Bu kopya kaynak koddan çalışıyor; güncelleme denetimi kurulu sürümde kullanılabilir."))
+            if paths.is_portable():
+                self.update_durum.setText(
+                    t("Taşınabilir (portable) sürüm: yeni sürümü GitHub Releases üzerinden portable ZIP olarak indirip PortableData klasörünüzü koruyarak güncelleyebilirsiniz."))
+            else:
+                self.update_durum.setText(
+                    t("Bu kopya kaynak koddan çalışıyor; güncelleme denetimi kurulu sürümde kullanılabilir."))
         else:
             self.update_durum.setText(t("Sürüm {__version__} kurulu.", __version__=__version__))
         self.update_indir_btn.setVisible(False)
@@ -3609,6 +3669,12 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         k.addWidget(self.update_bar)
 
     def _yedek_dizin(self):
+        if paths.is_portable():
+            try:
+                if Path(self.kasa_yolu).resolve() == paths.vault_db().resolve():
+                    return str(paths.backups_dir())
+            except OSError:
+                pass
         d = os.path.join(os.path.dirname(os.path.abspath(self.kasa_yolu)), "..", "Backups")
         return os.path.abspath(d)
 
@@ -3670,7 +3736,24 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             return backup_mod.restore_replace(path,None,yol,os.path.join(os.path.dirname(path),'staging'),backup_password=backup_password)
         def reopen(message):
             self.centralWidget().setEnabled(True)
-            self._kasa_ac(); self._yedek_tazele(); self._durum_yaz()
+            self._kasa_ac()
+            if hasattr(self, "_list_cache"):
+                self._list_cache.clear()
+            self.sonuclar = []
+            if hasattr(self, "sonuc_model"):
+                self.sonuc_model.clear()
+            if hasattr(self, "onizleme"):
+                self.onizleme.temizle()
+            self._yedek_tazele()
+            if hasattr(self, "_kok_tazele"):
+                self._kok_tazele()
+            if hasattr(self, "_gecmis_tazele"):
+                self._gecmis_tazele()
+            if hasattr(self, "_scan_history_refresh"):
+                self._scan_history_refresh()
+            if hasattr(self, "_izleme_baslat"):
+                self._izleme_baslat()
+            self._durum_yaz()
             self.durum.showMessage(message)
         self.con.close(); self.con=None
         archive_ui.job(self,'restore',restore,lambda result:reopen(t("Geri yükleme tamamlandı: {files} dosya", files=result['kasa_counts'].get('files','?'))),writable=True,failed=lambda error:reopen(t('Geri yükleme başarısız; mevcut kasa korunuyor: {error}', error=error)))
@@ -3706,9 +3789,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.dil_secici.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.dil_secici.view().setMinimumWidth(self.dil_secici.minimumWidth())
         self.dil_secici.setAccessibleName(t("Arayüz dili"))
-        from PySide6.QtCore import QSettings as _QSettings
         _kayitli_dil = theme.resolve_language(
-            _QSettings(identity.APP_IDENTITY, "Appearance").value("language", theme.DEFAULT_LANGUAGE))
+            identity.appearance_settings().value("language", theme.DEFAULT_LANGUAGE))
         self.dil_secici.setCurrentIndex(max(0, self.dil_secici.findData(_kayitli_dil)))
         self.dil_secici.currentIndexChanged.connect(self._dil_kaydet)
         self.dil_notu = label(t("Dil değişikliği bir sonraki açılışta geçerli olur."), "ikincil")
@@ -3773,9 +3855,21 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             self.planli_tarama))
         k.addWidget(ayar_satiri(t("Günlük tarama saati"), t("Saatli tarama etkinken geçerlidir; seçtiğiniz saatte çalışır."), self.scan_time_edit))
         self.otostart = QCheckBox()
-        startup_command = sched.autostart_get(identity.APP_IDENTITY)
-        self.otostart.setChecked(startup_command is not None)
-        k.addWidget(ayar_satiri(t("Windows açılışında başlat"), t("Oturum açıldığında DeepFind kendiliğinden başlar."), self.otostart))
+        if paths.is_portable():
+            startup_command = None
+            self.otostart.setChecked(False)
+            self.otostart.setEnabled(False)
+            k.addWidget(ayar_satiri(
+                t("Windows açılışında başlat"),
+                t("Taşınabilir (portable) sürümde otomatik başlatma kapalıdır."),
+                self.otostart))
+        else:
+            startup_command = sched.autostart_get(identity.APP_IDENTITY)
+            self.otostart.setChecked(startup_command is not None)
+            k.addWidget(ayar_satiri(
+                t("Windows açılışında başlat"),
+                t("Oturum açıldığında DeepFind kendiliğinden başlar."),
+                self.otostart))
         self.canli_izleme = QCheckBox()
         self.canli_izleme.setChecked(migrate.get_setting(self.con, "canli_izleme", "1") == "1")
         k.addWidget(ayar_satiri(t("Değişen klasörleri canlı izle"), t("Değişiklik olunca haber verir; kendiliğinden tarama başlatmaz."), self.canli_izleme))
@@ -3788,6 +3882,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             if startup_command and getattr(sys, "frozen", False)
             and os.path.normcase(sys.executable) not in os.path.normcase(startup_command)
             else "", "ikincil")
+        self.startup_status.setVisible(bool(self.startup_status.text()))
         k.addWidget(self.startup_status)
 
         k.addWidget(baslik(t("Tüketim")))
@@ -3826,12 +3921,16 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.kural_sil_btn.clicked.connect(self._kural_sil)
         kural_satir = QWidget()
         ks = QHBoxLayout(kural_satir)
-        ks.setContentsMargins(0, 0, 0, 0)
+        ks.setContentsMargins(0, 6, 0, 8)
         ks.setSpacing(8)
-        for x in (self.kural_etiket, self.kural_kelimeler, self.kural_kip,
-                  self.kural_ekle_btn, self.kural_sil_btn):
-            ks.addWidget(x)
-        k.addWidget(ayar_satiri("Yeni kural", t("Kelime eşleşince etiket kendiliğinden eklenir."), kural_satir))
+        ks.addWidget(self.kural_etiket)
+        ks.addWidget(self.kural_kelimeler, 1)
+        ks.addWidget(self.kural_kip)
+        ks.addWidget(self.kural_ekle_btn)
+        ks.addWidget(self.kural_sil_btn)
+        k.addWidget(label(t("Kelime eşleşince etiket kendiliğinden eklenir."), "ikincil"))
+        k.addWidget(kural_satir)
+        k.addWidget(bolme())
 
         k.addWidget(baslik(t("Kasa güvenliği")))
         k.addWidget(ayar_satiri(t("Kasa"), t("Bu bilgisayardaki kasa şifresiz açılır; giriş, kilit ve kurtarma anahtarı yoktur."),
@@ -3840,7 +3939,16 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         from .model_ui import install
         install(self, k)
         self._guncelleme_bolumu(k)
-        self.surum_bilgi = QLabel(f"DeepFind {__version__} · " + t("Yerel çalışır; kasa şifresizdir"))
+        save_bar = QHBoxLayout()
+        save_bar.setContentsMargins(0, 12, 0, 4)
+        save_bar.addStretch(1)
+        self.ayar_kaydet_btn = QPushButton(t("Kaydet"))
+        self.ayar_kaydet_btn.setProperty("birincil", True)
+        self.ayar_kaydet_btn.clicked.connect(self._ayar_kaydet)
+        save_bar.addWidget(self.ayar_kaydet_btn)
+        k.addLayout(save_bar)
+        mode_suffix = " (Portable)" if paths.is_portable() else ""
+        self.surum_bilgi = QLabel(f"DeepFind {__version__}{mode_suffix} · " + t("Yerel çalışır; kasa şifresizdir"))
         self.surum_bilgi.setProperty("ikincil", True)
         k.addWidget(self.surum_bilgi)
         k.addStretch(1)
@@ -3892,9 +4000,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
 
     def _dil_kaydet(self):
         """Store the language choice; it applies on the next start."""
-        from PySide6.QtCore import QSettings
         kod = self.dil_secici.currentData() or theme.DEFAULT_LANGUAGE
-        QSettings(identity.APP_IDENTITY, "Appearance").setValue("language", kod)
+        identity.appearance_settings().setValue("language", kod)
         self.dil_notu.setText(t("Dil kaydedildi: {language}. Yeni dil bir sonraki açılışta geçerli olur.",
                                 language=self.dil_secici.currentText()))
 
@@ -3911,7 +4018,10 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         migrate.set_setting(self.con, "saat", str(self.scan_time_edit.time().hour()))
         migrate.set_setting(self.con, "planli_tarama", "1" if self.planli_tarama.isChecked() else "0")
         migrate.set_setting(self.con, "dakika", str(self.scan_time_edit.time().minute()))
-        self.tarama_time.setText(f"{self.scan_time_edit.time().hour():02d}:{self.scan_time_edit.time().minute():02d}")
+        saat_metni = f"{self.scan_time_edit.time().hour():02d}:{self.scan_time_edit.time().minute():02d}"
+        self.tarama_time.setText(saat_metni)
+        if hasattr(self, "_stat_hucreleri"):
+            self._stat_hucreleri[1].deger.setText(saat_metni)
         onceki_izleme = migrate.get_setting(self.con, "canli_izleme", "1")
         migrate.set_setting(self.con, "canli_izleme", "1" if self.canli_izleme.isChecked() else "0")
         if ("1" if self.canli_izleme.isChecked() else "0") != onceki_izleme:
@@ -3935,18 +4045,21 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         migrate.set_setting(self.con, "tuketim_hedefi", hedef)
         # Kilit ozelligi kaldirildi: eski "kilit_suresi" tercihi etkisiz "0" tutulur.
         migrate.set_setting(self.con, "kilit_suresi", "0")
-        try:
-            if self.otostart.isChecked():
-                import sys
-                if not getattr(sys, "frozen", False):
-                    raise RuntimeError(t("Otomatik başlatma paketlenmiş EXE üzerinden etkinleştirilmelidir."))
-                sched.autostart_set(identity.APP_IDENTITY, sys.executable, self.kasa_yolu)
-                self.startup_status.clear()
-            else:
-                sched.autostart_clear(identity.APP_IDENTITY)
-                self.startup_status.clear()
-        except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, t("Otomatik başlatma"), t("Yazılamadı: {e}", e=e))
+        if not paths.is_portable():
+            try:
+                if self.otostart.isChecked():
+                    import sys
+                    if not getattr(sys, "frozen", False):
+                        raise RuntimeError(t("Otomatik başlatma paketlenmiş EXE üzerinden etkinleştirilmelidir."))
+                    sched.autostart_set(identity.APP_IDENTITY, sys.executable, self.kasa_yolu)
+                    self.startup_status.clear()
+                    self.startup_status.hide()
+                else:
+                    sched.autostart_clear(identity.APP_IDENTITY)
+                    self.startup_status.clear()
+                    self.startup_status.hide()
+            except Exception as e:  # noqa: BLE001
+                QMessageBox.warning(self, t("Otomatik başlatma"), t("Yazılamadı: {e}", e=e))
         QMessageBox.information(self, t("Ayarlar"), t("Kaydedildi."))
 
     def _ocr_repair(self):
@@ -4100,6 +4213,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         text = {"running": t("Tarama sürüyor…"), "pausing": t("Duraklatılıyor…"),
                 "paused": t("Tarama duraklatıldı"), "cancelling": t("İptal ediliyor…")}.get(state)
         self.tara_btn.setText(text or t("Şimdi tara"))
+        if hasattr(self, "_stat_hucreleri"):
+            self._stat_hucreleri[2].deger.setText(text or t("Hazır"))
         item = self.nav.item(2)
         item.setText("" if self._collapsed else text or t("Tarama"))
         item.setToolTip(text or t("Tarama"))
@@ -4174,9 +4289,19 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         if self._guncelleme_isci is not None:
             # A pending update job must not delay shutdown.
             self._guncelleme_isci.iptal_et()
-            if self._guncelleme_thread is not None:
-                self._guncelleme_thread.quit()
-                self._guncelleme_thread.wait(2000)
+        if self._guncelleme_thread is not None and self._guncelleme_thread.isRunning():
+            self._guncelleme_thread.quit()
+            if not self._guncelleme_thread.wait(2000):
+                self.hide()
+                QTimer.singleShot(100, self._cikis)
+                return
+        self._durdurulan_threadler = [
+            th for th in getattr(self, "_durdurulan_threadler", []) if th.isRunning()
+        ]
+        if self._durdurulan_threadler:
+            self.hide()
+            QTimer.singleShot(100, self._cikis)
+            return
         self._job_generation+=1
         self._job_pending.clear()
         for worker in self._jobs: worker.stop.set()
@@ -4235,8 +4360,13 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         # its own loaders (page rail) before the preview object is destroyed
         # it is stopped; Qt crashes if a running QThread dies with the window.
         self.onizleme.temizle()
+        self._durdurulan_threadler = [
+            th for th in getattr(self, "_durdurulan_threadler", []) if th.isRunning()
+        ]
         if (self.isci_thread is not None or self._search_thread is not None or self.onizleme.busy()
                 or self._jobs or self._kaldir_thread is not None or self._haric_thread is not None
+                or (self._guncelleme_thread is not None and self._guncelleme_thread.isRunning())
+                or self._durdurulan_threadler
                 or self._thumb_loader is not None or self._buyuk_loader is not None
                 or self._dosya_thumb_loader is not None):
             ev.ignore()
@@ -4337,12 +4467,11 @@ def main(kasa_yolu=None, sifre=None):
     diagnostics.install()
     app.setApplicationName("DeepFind")
     app.setQuitOnLastWindowClosed(False)
-    from PySide6.QtCore import QSettings
     for _note in identity.migrate_all():
         print(_note, flush=True)
     theme.seed_language_from_installer(app)
     theme.restore_saved_language(app)
-    theme.apply(app, QSettings(identity.APP_IDENTITY, "Appearance").value("theme", "sistem"))
+    theme.apply(app, identity.appearance_settings().value("theme", "sistem"))
     if not args.kasa:
         from .migration import default_vault_path
         args.kasa = str(default_vault_path())
@@ -4389,7 +4518,8 @@ def main(kasa_yolu=None, sifre=None):
                 bayrak_dosya = os.path.join(os.path.dirname(sys.executable), "model-indir-iste.txt")
             if bayrak_dosya and os.path.isfile(bayrak_dosya):
                 try:
-                    istek = open(bayrak_dosya, encoding="utf-8").read().strip()
+                    with open(bayrak_dosya, encoding="utf-8") as fh:
+                        istek = fh.read().strip()
                 except OSError:
                     istek = ""
                 try:

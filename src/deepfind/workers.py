@@ -174,9 +174,12 @@ def _terminate(process) -> None:
         import os
         if os.name == "nt":
             import subprocess
-            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+            try:
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                pass
         process.terminate()
     process.join(3)
     if process.is_alive():
@@ -240,6 +243,9 @@ sets up a new session for the next job."""
         except (InterruptedError, TimeoutError, OSError):
             self.kill()
             raise
+        except EOFError as exc:
+            self.kill()
+            raise RuntimeError("OCR worker exited unexpectedly") from exc
         except RuntimeError:
             if not self.alive():
                 self.kill()

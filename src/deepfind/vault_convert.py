@@ -7,6 +7,7 @@ yalniz bu donusum sirasinda bellege alinir ve is bitince silinir.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import sqlite3
 import uuid
 
@@ -184,8 +185,18 @@ def convert(src: str, password: str, dest: str | None = None) -> dict:
     if dest is None:
         # Atomik gecis: once kaynagi yedekle, sonra yeni dosyayi yerine koy.
         rollback = src + ".sifreli-yedek-" + uuid.uuid4().hex + ".db"
+        for sidecar in (src + "-wal", src + "-shm"):
+            try:
+                Path(sidecar).unlink(missing_ok=True)
+            except OSError:
+                pass
         os.replace(src, rollback)
         try:
+            for sidecar in (hedef + "-wal", hedef + "-shm"):
+                try:
+                    Path(sidecar).unlink(missing_ok=True)
+                except OSError:
+                    pass
             os.replace(hedef, src)
         except Exception:
             try:
