@@ -62,6 +62,33 @@ def _inside(path, parent):
         return False
 
 
+def extension_breakdown(con, limit: int = 5) -> list[tuple[str, int, int]]:
+    """Return top file extensions as (ext, count, total_bytes)."""
+    rows = con.execute(
+        "SELECT lower(COALESCE(ext, '')), count(*), COALESCE(sum(size), 0)"
+        " FROM files WHERE index_status NOT IN ('excluded')"
+        " GROUP BY lower(COALESCE(ext, ''))"
+        " ORDER BY count(*) DESC, COALESCE(sum(size), 0) DESC LIMIT ?",
+        (max(1, int(limit)),),
+    ).fetchall()
+    return [(ext or "?", int(cnt), int(sz)) for ext, cnt, sz in rows]
+
+
+def _human_size(num_bytes: int) -> str:
+    if num_bytes >= 1024 * 1024 * 1024:
+        return f"{num_bytes / (1024 ** 3):.1f} GB"
+    if num_bytes >= 1024 * 1024:
+        return f"{num_bytes / (1024 ** 2):.1f} MB"
+    if num_bytes >= 1024:
+        return f"{num_bytes / 1024:.0f} KB"
+    return f"{num_bytes} B"
+
+
+def format_extension_breakdown(rows: list[tuple[str, int, int]]) -> str:
+    """Format extension_breakdown output as a compact single-line summary."""
+    return " • ".join(f"{ext}: {cnt} ({_human_size(sz)})" for ext, cnt, sz in rows)
+
+
 def distinct_roots(roots):
     """Keep each selected directory once and omit roots already inside another root."""
     paths = {_path_key(root): os.path.abspath(root) for root in roots}

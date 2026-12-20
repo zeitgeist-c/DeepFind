@@ -1,7 +1,51 @@
 """Semantic document retrieval from encrypted embeddings, with source filters."""
 from __future__ import annotations
+import re
+import time
 from . import normalize as nz, snippet as snip
 from .theme import t
+
+
+def _apply_meta_filters(filters, args, *, year=None, ext=None, tag=None):
+    """Apply year (single or range), ext (single or multi), and tag (multi + -exclude)."""
+    if year:
+        ys = str(year).strip()
+        m = re.fullmatch(r"(\d{4})\s*(?:-|\.\.)\s*(\d{4})", ys)
+        if m:
+            y1, y2 = sorted((int(m.group(1)), int(m.group(2))))
+            filters.append(
+                "EXISTS(SELECT 1 FROM file_years y WHERE y.file_id=f.file_id"
+                " AND CAST(y.year AS INTEGER) BETWEEN ? AND ?)"
+            )
+            args.extend([y1, y2])
+        else:
+            filters.append("EXISTS(SELECT 1 FROM file_years y WHERE y.file_id=f.file_id AND y.year=?)")
+            args.append(ys)
+    if ext:
+        if isinstance(ext, (list, tuple, set)):
+            exts = [str(e).strip().lower() for e in ext if str(e).strip()]
+        else:
+            exts = [p.strip().lower() for p in str(ext).split(",") if p.strip()]
+        if len(exts) == 1:
+            filters.append("f.ext=?")
+            args.append(exts[0])
+        elif len(exts) > 1:
+            ph = ",".join("?" * len(exts))
+            filters.append(f"f.ext IN ({ph})")
+            args.extend(exts)
+    if tag:
+        tokens = [p.strip().lower() for p in re.split(r"[,;]+|\s+", str(tag).strip()) if p.strip()]
+        for tok in tokens:
+            if tok.startswith("-") and len(tok) > 1:
+                filters.append(
+                    "NOT EXISTS(SELECT 1 FROM file_tags t WHERE t.file_id=f.file_id AND t.tag=?)"
+                )
+                args.append(tok[1:])
+            else:
+                filters.append(
+                    "EXISTS(SELECT 1 FROM file_tags t WHERE t.file_id=f.file_id AND t.tag=?)"
+                )
+                args.append(tok)
 
 def _terim_eslesir(terim, jetonlar):
     """Fold edilmis jeton kumesinde terim var mi (Turkce ek/circumflex toleransli)."""
@@ -139,14 +183,9 @@ def search_semantic(con, query, year=None, ext=None, limit=50, folder=None,
         return dict(output,semantic_error=t('Arama modeli sorguyu işleyemedi. Model durumunu kontrol edip yeniden deneyin.'))
     filters = ["e.model_ver=?", "e.dim=?", "f.index_status NOT IN ('excluded','pending','missing')", "f.source_status='ok'", "s.kind NOT IN ('name_only','context')"]
     args = [embed_mod.MODEL_VER, embed_mod.DIM]
-    if year:
-        filters.append('EXISTS(SELECT 1 FROM file_years y WHERE y.file_id=f.file_id AND y.year=?)'); args.append(year)
-    if ext:
-        filters.append('f.ext=?'); args.append(ext)
+    _apply_meta_filters(filters, args, year=year, ext=ext, tag=tag)
     if folder:
         filters.append('instr(lower(f.path),lower(?))>0'); args.append(folder)
-    if tag:
-        filters.append('EXISTS(SELECT 1 FROM file_tags t WHERE t.file_id=f.file_id AND t.tag=?)'); args.append(tag.strip().lower())
     cursor = con.execute("SELECT f.file_id,f.path,f.name,f.ext,f.index_status,f.error_code,"
                          "s.seg_id,s.label,s.page,e.vec FROM embeddings e "
                          "JOIN segments s ON s.seg_id=e.seg_id JOIN files f ON f.file_id=s.file_id "
@@ -242,16 +281,86 @@ def search_semantic(con, query, year=None, ext=None, limit=50, folder=None,
                 gizlenen=gizlenen,zayif_sadece=zayif_sadece,
                 index_message='' if indexed else 'Bu kapsamda aranabilir içerik vektörü yok. Kaynaklarınızı tarayın.')
 
+
+def similar_documents(con, file_id: int, *, limit: int = 20) -> list[dict]:
+    """Return semantically nearest indexed documents to the given file_id."""
+    from . import embed as embed_mod
+    import numpy as np
+
+    limit = max(1, min(int(limit), 100))
+    src_rows = con.execute(
+        "SELECT e.vec FROM embeddings e JOIN segments s ON s.seg_id=e.seg_id"
+        " WHERE s.file_id=? AND e.model_ver=?",
+        (int(file_id), embed_mod.MODEL_VER),
+    ).fetchall()
+    if not src_rows:
+        return []
+    src_vecs = [np.frombuffer(v, dtype=np.float32) for (v,) in src_rows if v]
+    if not src_vecs:
+        return []
+    centroid = np.mean(np.vstack(src_vecs), axis=0)
+    norm = float(np.linalg.norm(centroid))
+    if norm <= 1e-12:
+        return []
+    centroid = centroid / norm
+
+    cand_rows = con.execute(
+        "SELECT f.file_id, f.path, f.name, f.ext, f.index_status, f.error_code,"
+        " s.seg_id, s.label, s.page, e.vec"
+        " FROM embeddings e"
+        " JOIN segments s ON s.seg_id=e.seg_id"
+        " JOIN files f ON f.file_id=s.file_id"
+        " WHERE e.model_ver=? AND f.file_id!=?"
+        " AND f.index_status NOT IN ('missing', 'excluded')",
+        (embed_mod.MODEL_VER, int(file_id)),
+    ).fetchall()
+    best: dict[int, tuple[float, tuple]] = {}
+    for fid, path, name, fext, state, error, sid, label, page, blob in cand_rows:
+        if not blob:
+            continue
+        vec = np.frombuffer(blob, dtype=np.float32)
+        if vec.shape != centroid.shape:
+            continue
+        vn = float(np.linalg.norm(vec))
+        if vn <= 1e-12:
+            continue
+        sim = float(np.dot(centroid, vec / vn))
+        if fid not in best or sim > best[fid][0]:
+            best[fid] = (sim, (path, name, fext, state, error, sid, label, page))
+    ordered = sorted(best.items(), key=lambda kv: kv[1][0], reverse=True)[:limit]
+    if not ordered:
+        return []
+    seg_ids = [data[5] for _fid, (_sim, data) in ordered]
+    file_ids = [fid for fid, _item in ordered]
+    raw_map = {}
+    if seg_ids:
+        ph = ",".join("?" * len(seg_ids))
+        raw_map = {r[0]: r[1] or "" for r in con.execute(
+            f"SELECT seg_id, raw_text FROM segments WHERE seg_id IN ({ph})", seg_ids)}
+    year_map: dict[int, list] = {}
+    if file_ids:
+        ph = ",".join("?" * len(file_ids))
+        for fid, yil in con.execute(
+                f"SELECT file_id, year FROM file_years WHERE file_id IN ({ph})", file_ids):
+            year_map.setdefault(fid, []).append(yil)
+    results = []
+    for fid, (sim, data) in ordered:
+        path, name, fext, state, error, sid, label, page = data
+        raw = raw_map.get(sid, "")
+        results.append(dict(
+            file_id=fid, path=path, name=name, ext=fext, label=label, page=page,
+            seg_id=sid, snippet=snip.highlight(raw, []),
+            score=round(sim * 100, 1), score_class="semantic", vec_skor=round(sim, 3),
+            why=[t("Benzer belge")], years=year_map.get(fid, []),
+            index_status=state, error_code=error, content_available=True,
+        ))
+    return results
+
 def browse_filtered(con, *, year=None, ext=None, folder=None, tag=None, limit=50, offset=0):
     """List indexed documents by metadata without requiring a model."""
     args = []
     filters = ["f.index_status NOT IN ('excluded','pending','missing')", "f.source_status='ok'"]
-    if year:
-        filters.append("EXISTS(SELECT 1 FROM file_years y WHERE y.file_id=f.file_id AND y.year=?)")
-        args.append(year)
-    if ext:
-        filters.append("f.ext=?")
-        args.append(ext)
+    _apply_meta_filters(filters, args, year=year, ext=ext, tag=tag)
     if folder:
         import ntpath
         needle = ntpath.normcase(ntpath.normpath(folder)).casefold()
@@ -264,9 +373,6 @@ def browse_filtered(con, *, year=None, ext=None, folder=None, tag=None, limit=50
 
         con.create_function("deepfind_matches_folder", 1, matches_folder, deterministic=True)
         filters.append("deepfind_matches_folder(f.path)")
-    if tag:
-        filters.append("EXISTS(SELECT 1 FROM file_tags t WHERE t.file_id=f.file_id AND t.tag=?)")
-        args.append(tag.strip().lower())
     offset = max(0, int(offset))
     limit = max(1, min(200, int(limit)))
     output = dict(results=[], suggestions=[], has_more=False, offset=offset, filter_only=True)
@@ -432,4 +538,25 @@ def tag_rules(con) -> list:
 
 def delete_rule(con, rule_id: int) -> None:
     con.execute("DELETE FROM tag_rules WHERE rule_id=?", (rule_id,))
+    con.commit()
+
+
+def get_note(con, file_id: int) -> str:
+    try:
+        row = con.execute("SELECT note FROM file_notes WHERE file_id=?", (int(file_id),)).fetchone()
+        return row[0] if row and row[0] else ""
+    except Exception:
+        return ""
+
+
+def set_note(con, file_id: int, note: str) -> None:
+    text = (note or "").strip()
+    if not text:
+        con.execute("DELETE FROM file_notes WHERE file_id=?", (int(file_id),))
+    else:
+        con.execute(
+            "INSERT INTO file_notes(file_id, note, updated_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(file_id) DO UPDATE SET note=excluded.note, updated_at=excluded.updated_at",
+            (int(file_id), text, int(time.time())),
+        )
     con.commit()

@@ -6,61 +6,61 @@ from __future__ import annotations
 
 TOKENS = {
     "acik": {
-        "zemin": "#F4F5F7",
+        "zemin": "#F5F6F8",
         "panel": "#FFFFFF",
-        "yuzey2": "#F8F9FB",
-        "yuzey3": "#EEF1F5",
-        "metin": "#111827",
-        "ikincil": "#5B6475",
+        "yuzey2": "#F9FAFC",
+        "yuzey3": "#EEF0F4",
+        "metin": "#0F172A",
+        "ikincil": "#586274",
         "buton_metin": "#FFFFFF",
-        "marka": "#0F766E",
-        "marka_hover": "#0D645D",
-        "marka_tint": "#E6F4F1",
-        "marka_sinir": "#99D5CC",
-        "sinir": "#E2E6ED",
-        "sinir_guclu": "#CBD2DE",
-        "secili": "#EBF5F3",
-        "uyari": "#B45309",
-        "uyari_tint": "#FEF3C7",
-        "hata": "#C81E1E",
-        "hata_tint": "#FDE8E8",
-        "basari": "#0F766E",
-        "basari_tint": "#E6F4F1",
-        "ray": "#F7F8FA",
-        "ray_hover": "#ECEFF4",
-        "ray_aktif": "#E4F0EE",
-        "ray_aksan": "#0F766E",
+        "marka": "#0E6B63",
+        "marka_hover": "#0B5852",
+        "marka_tint": "#E5F3F1",
+        "marka_sinir": "#9FD1CB",
+        "sinir": "#DFE3EA",
+        "sinir_guclu": "#C6CDD8",
+        "secili": "#EDF7F5",
+        "uyari": "#A15C07",
+        "uyari_tint": "#FEF4DF",
+        "hata": "#B91C1C",
+        "hata_tint": "#FDECEC",
+        "basari": "#0E6B63",
+        "basari_tint": "#E5F3F1",
+        "ray": "#F0F2F5",
+        "ray_hover": "#E6E9EF",
+        "ray_aktif": "#FFFFFF",
+        "ray_aksan": "#0E6B63",
         "ray_metin": "#1E293B",
-        "ray_ikincil": "#64748B",
+        "ray_ikincil": "#586274",
         "gorsel_zemin": "#ECEFF3",
     },
     "koyu": {
-        "zemin": "#0D1117",
-        "panel": "#151B23",
-        "yuzey2": "#11161D",
-        "yuzey3": "#1E2632",
-        "metin": "#F0F4F8",
-        "ikincil": "#8E9BAE",
-        "buton_metin": "#042420",
-        "marka": "#2DD4BF",
-        "marka_hover": "#5EEAD4",
-        "marka_tint": "#112E2B",
-        "marka_sinir": "#1E5C54",
-        "sinir": "#26303F",
-        "sinir_guclu": "#374458",
-        "secili": "#152C2A",
-        "uyari": "#F5B74F",
-        "uyari_tint": "#2D2211",
-        "hata": "#F87171",
-        "hata_tint": "#2F1618",
-        "basari": "#2DD4BF",
-        "basari_tint": "#112E2B",
-        "ray": "#0F141B",
-        "ray_hover": "#19212C",
-        "ray_aktif": "#152B2A",
-        "ray_aksan": "#2DD4BF",
+        "zemin": "#0E1217",
+        "panel": "#161B22",
+        "yuzey2": "#12171D",
+        "yuzey3": "#1F2630",
+        "metin": "#EDF2F7",
+        "ikincil": "#8D99AA",
+        "buton_metin": "#052320",
+        "marka": "#2BBBA9",
+        "marka_hover": "#52D1C1",
+        "marka_tint": "#122C2A",
+        "marka_sinir": "#205953",
+        "sinir": "#262E3A",
+        "sinir_guclu": "#394557",
+        "secili": "#132927",
+        "uyari": "#EAB354",
+        "uyari_tint": "#2E2311",
+        "hata": "#F27474",
+        "hata_tint": "#311819",
+        "basari": "#2BBBA9",
+        "basari_tint": "#122C2A",
+        "ray": "#0B0E13",
+        "ray_hover": "#171D26",
+        "ray_aktif": "#161B22",
+        "ray_aksan": "#2BBBA9",
         "ray_metin": "#E6EDF3",
-        "ray_ikincil": "#8E9BAE",
+        "ray_ikincil": "#8D99AA",
         "gorsel_zemin": "#0A0D12",
     },
 }
@@ -191,6 +191,10 @@ def _merge(*parts):
 from . import i18n_extra as _extra
 
 TABLES = {"en": _merge(_EN1, _EN2, _EN3, _EN4, _EN5, _extra.EN), "tr": {}, "de": _merge(_DE1, _DE2, _DE3, _DE4, _DE5, _extra.DE), "es": _merge(_ES1, _ES2, _ES3, _ES4, _ES5, _extra.ES), "fr": _merge(_FR1, _FR2, _FR3, _FR4, _FR5, _extra.FR), "it": _merge(_IT1, _IT2, _IT3, _IT4, _IT5, _extra.IT), "pt-BR": _merge(_PB1, _PB2, _PB3, _PB4, _PB5, _extra.PB), "ru": _merge(_RU1, _RU2, _RU3, _RU4, _RU5, _extra.RU), "pl": _merge(_PL1, _PL2, _PL3, _PL4, _PL5, _extra.PL), "nl": _merge(_NL1, _NL2, _NL3, _NL4, _NL5, _extra.NL), "zh-CN": _merge(_ZH1, _ZH2, _ZH3, _ZH4, _ZH5, _extra.ZH), "ja": _merge(_JA1, _JA2, _JA3, _JA4, _JA5, _extra.JA), "ko": _merge(_KO1, _KO2, _KO3, _KO4, _KO5, _extra.KO)}
+for _code, _table in TABLES.items():
+    if _code not in ("tr", "en"):
+        for _k, _en_v in TABLES["en"].items():
+            _table.setdefault(_k, _en_v)
 
 
 def set_language(code):
@@ -357,6 +361,10 @@ QFrame#card, QWidget#pageCard, QWidget#preview, QWizardPage#setupPage, QFrame#pa
  background: {p['panel']}; border: 1px solid {p['sinir']}; border-radius: 12px; }}
 QFrame#subCard {{
  background: {p['yuzey2']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
+QFrame#railStatusCard {{
+ background: {p['panel']}; border: 1px solid {p['sinir']}; border-radius: 10px; }}
+QFrame#filterBar {{
+ background: {p['panel']}; border: 1px solid {p['sinir']}; border-radius: 11px; }}
 QFrame#sideRail, QWidget#sideRail {{ background: {p['yuzey2']}; border: none;
  border-right: 1px solid {p['sinir']}; border-radius: 0px; }}
 QFrame#rail {{ background: {p['ray']}; border: none;
@@ -425,7 +433,7 @@ QLabel[pill="true"] {{ color: {p['marka']}; background: {p['marka_tint']};
  font-size: 12px; font-weight: 600; }}
 QLabel[sayac="true"] {{ color: {p['ikincil']}; background: {p['yuzey3']};
  border: 1px solid {p['sinir']}; padding: 2px 9px; border-radius: 10px;
- font-size: 12px; font-weight: 600; }}
+ min-width: 24px; min-height: 20px; font-size: 12px; font-weight: 600; }}
 
 /* -- girdiler -- */
 QListWidget, QListView, QTreeView, QTableWidget, QTextBrowser, QLineEdit, QComboBox,
@@ -486,6 +494,14 @@ QPushButton[segment="true"] {{ background: transparent; border: 1px solid transp
 QPushButton[segment="true"]:hover {{ background: {p['yuzey2']}; }}
 QPushButton[segment="true"]:checked {{ background: {p['panel']};
  border: 1px solid {p['sinir']}; color: {p['marka']}; }}
+QPushButton[typeChip="true"] {{ background: {p['panel']}; color: {p['ikincil']};
+ border: 1px solid {p['sinir']}; border-radius: 7px; padding: 4px 10px;
+ font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 11.5px; font-weight: 600; }}
+QPushButton[typeChip="true"]:hover {{ border-color: {p['sinir_guclu']}; color: {p['metin']};
+ background: {p['yuzey2']}; }}
+QPushButton[typeChip="true"]:checked {{ background: {p['marka_tint']}; color: {p['marka']};
+ border: 1px solid {p['marka_sinir']}; }}
+QPushButton[typeChip="true"]:checked:hover {{ background: {p['secili']}; border-color: {p['marka']}; }}
 QPushButton:disabled {{ color: {p['ikincil']}; background: {p['yuzey2']}; border-color: {p['sinir']}; }}
 QPushButton[birincil="true"]:disabled {{ background: {p['yuzey3']}; color: {p['ikincil']};
  border-color: {p['sinir']}; }}
@@ -514,6 +530,23 @@ QFrame#rail QPushButton {{ background: transparent; color: {p['ray_ikincil']};
  text-align: left; font-weight: 600; }}
 QFrame#rail QPushButton:hover {{ background: {p['ray_hover']}; color: {p['ray_metin']};
  border-color: {p['sinir']}; }}
+QFrame#railStatusCard QPushButton {{ background: {p['marka_tint']}; color: {p['marka']};
+ border: 1px solid {p['marka_sinir']}; border-radius: 8px; padding: 6px 10px;
+ text-align: center; font-weight: 600; }}
+QFrame#railStatusCard QPushButton:hover {{ background: {p['secili']}; border-color: {p['marka']};
+ color: {p['marka']}; }}
+QFrame#railStatusCard QPushButton:disabled {{ background: {p['yuzey2']}; color: {p['ikincil']};
+ border-color: {p['sinir']}; }}
+QFrame#rail QComboBox {{ background: {p['yuzey2']}; color: {p['metin']};
+ border: 1px solid {p['sinir']}; border-radius: 7px; font-size: 12px;
+ padding: 5px 24px 5px 9px; }}
+QFrame#rail QComboBox:hover {{ border-color: {p['sinir_guclu']}; }}
+QListWidget#settingsNav {{ background: transparent; border: none; outline: none; padding: 0; }}
+QListWidget#settingsNav::item {{ padding: 9px 12px; margin: 2px 0; border-radius: 8px;
+ color: {p['ikincil']}; font-weight: 500; }}
+QListWidget#settingsNav::item:hover {{ background: {p['yuzey3']}; color: {p['metin']}; }}
+QListWidget#settingsNav::item:selected {{ background: {p['marka_tint']}; color: {p['marka']};
+ font-weight: 600; }}
 
 /* -- seçim kutuları ve radyo -- */
 QCheckBox {{ spacing: 9px; padding: 4px 0; outline: none; }}

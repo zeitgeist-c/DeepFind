@@ -74,3 +74,54 @@ def groups(con, only_visible_paths: set | None = None) -> list:
             continue
         by.setdefault(sha, []).append(path)
     return [{"sha256": s, "paths": sorted(p)} for s, p in by.items() if len(p) > 1]
+
+
+def _send_to_recycle_bin(path: str) -> bool:
+    """Move a file to the OS Recycle Bin (Windows SHFileOperationW)."""
+    import sys
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [
+            ("hwnd", wintypes.HWND),
+            ("wFunc", wintypes.UINT),
+            ("pFrom", wintypes.LPCWSTR),
+            ("pTo", wintypes.LPCWSTR),
+            ("fFlags", wintypes.WORD),
+            ("fAnyOperationsAborted", wintypes.BOOL),
+            ("hNameMappings", ctypes.c_void_p),
+            ("lpszProgressTitle", wintypes.LPCWSTR),
+        ]
+
+    FO_DELETE = 3
+    FOF_SILENT = 0x0004
+    FOF_NOCONFIRMATION = 0x0010
+    FOF_ALLOWUNDO = 0x0040
+    FOF_NOERRORUI = 0x0400
+
+    op = SHFILEOPSTRUCTW()
+    op.wFunc = FO_DELETE
+    op.pFrom = os.path.abspath(path) + "\0\0"
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT
+    res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    return res == 0 and not op.fAnyOperationsAborted
+
+
+def move_to_recycle_bin(con, path: str) -> bool:
+    """Send file to the Recycle Bin and mark it missing in the vault."""
+    if os.path.exists(path):
+        if not _send_to_recycle_bin(path):
+            return False
+    row = con.execute("SELECT file_id FROM files WHERE path=?", (path,)).fetchone()
+    if row is not None:
+        fid = row[0]
+        con.execute("DELETE FROM file_hashes WHERE file_id=?", (fid,))
+        con.execute(
+            "UPDATE files SET index_status='missing', source_status='missing' WHERE file_id=?",
+            (fid,),
+        )
+        con.commit()
+    return True

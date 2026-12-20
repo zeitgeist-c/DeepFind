@@ -300,3 +300,5 @@ def test_packaging_excludes_marker_and_manages_portable_zip():
     assert pat.fullmatch("DeepFind-0.10.20.deepfind")
     assert pat.fullmatch("SHA256-0.10.20.txt")
     assert 'f"{stem}/portable.flag"' in build_py
+    assert "/DUpdatePackage" not in build_py
+    assert "finish_release((destination, kurulum), cikti)" in build_py

@@ -206,6 +206,9 @@ def ensure_archive(con):
         CREATE TABLE IF NOT EXISTS file_tags(
         file_id INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
         tag TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(file_id, tag));
+        CREATE TABLE IF NOT EXISTS file_notes(
+        file_id INTEGER PRIMARY KEY REFERENCES files(file_id) ON DELETE CASCADE,
+        note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS tag_rules(
         rule_id INTEGER PRIMARY KEY, tag TEXT NOT NULL, keywords TEXT NOT NULL,
         mode TEXT NOT NULL DEFAULT 'any');

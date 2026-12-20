@@ -212,6 +212,94 @@ EN = {
         "This release cannot update the installed program; waiting for a full setup.",
     "Önceki sürümün kurucusu doğrulanamadı; güncelleme başlatılmadı.":
         "The previous version installer could not be verified; update not started.",
+    "Anlamsal indeks: {done}/{total} bölüm. Eksikler sonraki taramada tamamlanır.":
+        "Semantic index: {done}/{total} segments. Missing items will be completed in the next scan.",
+    "Arama bilgilerinizi koruyun": "Protect your search data",
+    "Belge tamamlanma: %p%": "Document completion: %p%",
+    "Belgeler": "Documents",
+    "Diğer": "Other",
+    "Dosya yolu kopyalandı.": "File path copied.",
+    "Dosyayı aç": "Open file",
+    "Dışlama kuralları": "Exclusion rules",
+    "Dışlama kuralı kaldırılamadı.": "Could not remove exclusion rule.",
+    "Dışlama kuralı kaldırıldı.": "Exclusion rule removed.",
+    "Dışlanacak klasörü seçin": "Select folder to exclude",
+    "E-posta ve arşiv": "Email and archives",
+    "Erişim hataları:": "Access errors:",
+    "Etiket yok": "No tags",
+    "Etiket: {etiketler}": "Tags: {etiketler}",
+    "Görseller (OCR)": "Images (OCR)",
+    "Hariç tutulacak klasör yolu": "Folder path to exclude",
+    "Henüz bir yedek yok. “Yedek oluştur” ile\nbu kasanın bir kopyasını saklayabilirsiniz.":
+        "No backups yet. Use “Create backup” to\nsave a copy of this vault.",
+    "Henüz tarama kaydı yok": "No scan history yet",
+    "Henüz taranmış evrak yok": "No scanned documents yet",
+    "Kapsam raporu yükleniyor…": "Loading coverage report…",
+    "Kasa ve yedekleme": "Vault and backup",
+    "Kaynak erişilebilir": "Source reachable",
+    "Kaynak erişilemiyor": "Source unreachable",
+    "Kaynak klasör ekleyip tarama başlattığınızda\nbelgeler burada listelenir.":
+        "Add a source folder and start a scan\nto see documents listed here.",
+    "Kaynak: {kaynak}": "Source: {kaynak}",
+    "Kayıt bulunamadı.": "No records found.",
+    "Kayıtlı erişim hatası yok.": "No recorded access errors.",
+    "Klasörü aç": "Open folder",
+    "Kuralı kaldır": "Remove rule",
+    "Model durumu": "Model status",
+    "Motor ve OCR": "Engine and OCR",
+    "Pencerenin açık, koyu veya sistem görünümü. Sol menüdeki seçimle aynıdır.":
+        "Light, dark, or system appearance for the window. Matches the left-menu choice.",
+    "Seç…": "Browse…",
+    "Tablo ve veri": "Spreadsheets and data",
+    "Tarama ve izleme": "Scanning and watching",
+    "Taşınabilir (portable) sürüm: yeni sürümü GitHub Releases üzerinden portable ZIP olarak indirip PortableData klasörünüzü koruyarak güncelleyebilirsiniz.":
+        "Portable version: download the new portable ZIP from GitHub Releases and keep your PortableData folder to update.",
+    "Taşınabilir (portable) sürümde otomatik başlatma kapalıdır.":
+        "Start at sign-in is disabled in the portable version.",
+    "Yerel anlamsal arama": "Local semantic search",
+    "Yolu kopyala": "Copy path",
+    "{count} kayıt": "{count} records",
+    "{start}–{end} kayıt": "{start}–{end} records",
+    "İlk tarama tamamlandığında özet ve değişiklikler burada görünür.":
+        "Scan summaries and changes appear here after the first scan completes.",
+    "İşlem tamamlanamadı: ": "Operation could not be completed: ",
+    "Aranabilir": "Searchable",
+    "Arşiv sağlığı": "Archive health",
+    "Benzer belge": "Similar document",
+    "Benzer belge bulunamadı": "No similar documents found",
+    "Benzer belgeler": "Similar documents",
+    "Benzer belgeler aranıyor…": "Finding similar documents…",
+    "Benzer içerikli başka belge bulunamadı.": "No other documents with similar content were found.",
+    "Bu belge için benzer içerikli başka vektör kaydı yok.":
+        "There are no other indexed vectors similar to this document.",
+    "DeepFind • Yinelenen dosyalar": "DeepFind • Duplicate files",
+    "Doğrulanmış yinelenen dosya bulunamadı.": "No verified duplicate files found.",
+    "Eşleşen pasaj": "Matched passage",
+    "Yinelenen gruplar yükleniyor…": "Loading duplicate groups…",
+    "Yinelenenler": "Duplicates",
+    "{adet} kaynak klasör eklendi.": "{adet} source folder(s) added.",
+    "{ad} belgesine benzer {adet} belge bulundu.": "Found {adet} document(s) similar to {ad}.",
+    "{groups} yinelenen grup ({files} dosya).": "{groups} duplicate group(s) ({files} files).",
+    "Belge adı veya içerik yazın…": "Type a document name or content…",
+    "Belge notu": "Document note",
+    "Belge notu…": "Document note…",
+    "Bu belge için kısa not…": "Short note for this document…",
+    "Bu dosya Geri Dönüşüm Kutusu'na taşınsın mı?\n{path}": "Move this file to the Recycle Bin?\n{path}",
+    "DeepFind • Hızlı arama": "DeepFind • Quick search",
+    "Dosya Geri Dönüşüm Kutusu'na taşınamadı.": "Could not move file to the Recycle Bin.",
+    "Dosya Geri Dönüşüm Kutusu'na taşındı.": "File moved to the Recycle Bin.",
+    "Enter: Aç • Ctrl+Enter: Klasörü aç • Esc: Kapat": "Enter: Open • Ctrl+Enter: Open folder • Esc: Close",
+    "Etiket (ör. vergi, -taslak)": "Tag (e.g. tax, -draft)",
+    "Etiket eklendi.": "Tag added.",
+    "Etiket eklenemedi.": "Could not add tag.",
+    "Etiket ekle…": "Add tag…",
+    "Geri Dönüşüm Kutusuna Taşı": "Move to Recycle Bin",
+    "Hızlı arama…": "Quick search…",
+    "Not kaydedildi.": "Note saved.",
+    "Not kaydedilemedi.": "Could not save note.",
+    "Notu kaydet": "Save note",
+    "Tür dağılımı: {ozet}": "Type breakdown: {ozet}",
+    "Yıl (ör. 2024 veya 2024-2026)": "Year (e.g. 2024 or 2024-2026)",
 }
 
 DE = {
@@ -1364,3 +1452,37 @@ KO = {
     "Arama bilgileriniz bu bilgisayarda saklanır.": "검색 데이터는 이 PC에 저장됩니다.",
     "Kasa: şifresiz\n": "보관함: 암호 없음\n",
 }
+
+# --- Multi-language parity for Etap 1–4 UI labels (remaining keys fall back to EN, never TR) ---
+_UI_COMMON = {
+    "Aranabilir": ("Durchsuchbar", "Buscable", "Recherchable", "Ricercabile", "Pesquisável", "Индексирован", "Przeszukiwalny", "Doorzoekbaar", "可搜索", "検索可能", "검색 가능"),
+    "Arşiv sağlığı": ("Archivstatus", "Estado del archivo", "Santé de l’archive", "Salute archivio", "Saúde do arquivo", "Состояние архива", "Stan archiwum", "Archiefstatus", "档案状态", "アーカイブ状態", "보관함 상태"),
+    "Benzer belgeler": ("Ähnliche Dokumente", "Documentos similares", "Documents similaires", "Documenti simili", "Documentos semelhantes", "Похожие документы", "Podobne dokumenty", "Vergelijkbare documenten", "相似文档", "類似文書", "유사 문서"),
+    "Benzer belge": ("Ähnliches Dokument", "Documento similar", "Document similaire", "Documento simile", "Documento semelhante", "Похожий документ", "Podobny dokument", "Vergelijkbaar document", "相似文档", "類似文書", "유사 문서"),
+    "Belgeler": ("Dokumente", "Documentos", "Documents", "Documenti", "Documentos", "Документы", "Dokumenty", "Documenten", "文档", "文書", "문서"),
+    "Tablo ve veri": ("Tabellen & Daten", "Hojas y datos", "Tableaux et données", "Fogli e dati", "Planilhas e dados", "Таблицы и данные", "Arkusze i dane", "Tabellen en gegevens", "表格与数据", "表とデータ", "표 및 데이터"),
+    "Görseller (OCR)": ("Bilder (OCR)", "Imágenes (OCR)", "Images (OCR)", "Immagini (OCR)", "Imagens (OCR)", "Изображения (OCR)", "Obrazy (OCR)", "Afbeeldingen (OCR)", "图像 (OCR)", "画像 (OCR)", "이미지 (OCR)"),
+    "E-posta ve arşiv": ("E-Mail & Archive", "Correo y archivos", "E-mails et archives", "Email e archivi", "E-mail e arquivos", "Почта и архивы", "Poczta i archiwa", "E-mail en archieven", "邮件与压缩包", "メールとアーカイブ", "이메일 및 압축"),
+    "Diğer": ("Sonstiges", "Otros", "Autres", "Altro", "Outros", "Прочее", "Inne", "Overig", "其他", "その他", "기타"),
+    "Eşleşen pasaj": ("Trefferpassage", "Pasaje coincidente", "Passage correspondant", "Passaggio trovato", "Trecho correspondente", "Найденный фрагмент", "Pasujący fragment", "Overeenkomend fragment", "匹配段落", "一致箇所", "일치 구간"),
+    "Yinelenenler": ("Duplikate", "Duplicados", "Doublons", "Duplicati", "Duplicados", "Дубликаты", "Duplikaty", "Duplicaten", "重复项", "重複", "중복 항목"),
+    "Geri Dönüşüm Kutusuna Taşı": ("In den Papierkorb", "Mover a la papelera", "Mettre à la corbeille", "Sposta nel cestino", "Mover para a lixeira", "Переместить в корзину", "Przenieś do kosza", "Naar prullenbak", "移至回收站", "ごみ箱へ移動", "휴지통으로 이동"),
+    "Belge notu": ("Dokumentnotiz", "Nota del documento", "Note du document", "Nota documento", "Nota do documento", "Заметка к документу", "Notatka dokumentu", "Documentnotitie", "文档备注", "文書メモ", "문서 메모"),
+    "Notu kaydet": ("Notiz speichern", "Guardar nota", "Enregistrer la note", "Salva nota", "Salvar nota", "Сохранить заметку", "Zapisz notatkę", "Notitie opslaan", "保存备注", "メモを保存", "메모 저장"),
+    "Hızlı arama…": ("Schnellsuche…", "Búsqueda rápida…", "Recherche rapide…", "Ricerca rapida…", "Busca rápida…", "Быстрый поиск…", "Szybkie wyszukiwanie…", "Snel zoeken…", "快速搜索…", "クイック検索…", "빠른 검색…"),
+    "Klasörü aç": ("Ordner öffnen", "Abrir carpeta", "Ouvrir le dossier", "Apri cartella", "Abrir pasta", "Открыть папку", "Otwórz folder", "Map openen", "打开文件夹", "フォルダーを開く", "폴더 열기"),
+    "Yolu kopyala": ("Pfad kopieren", "Copiar ruta", "Copier le chemin", "Copia percorso", "Copiar caminho", "Копировать путь", "Kopiuj ścieżkę", "Pad kopiëren", "复制路径", "パスをコピー", "경로 복사"),
+    "Dosyayı aç": ("Datei öffnen", "Abrir archivo", "Ouvrir le fichier", "Apri file", "Abrir arquivo", "Открыть файл", "Otwórz plik", "Bestand openen", "打开文件", "ファイルを開く", "파일 열기"),
+    "Tarama ve izleme": ("Scannen & Überwachen", "Escaneo y vigilancia", "Analyse et suivi", "Scansione e controllo", "Análise e monitor", "Сканирование", "Skanowanie", "Scannen en volgen", "扫描与监控", "スキャンと監視", "스캔 및 감시"),
+    "Motor ve OCR": ("Engine & OCR", "Motor y OCR", "Moteur et OCR", "Motore e OCR", "Motor e OCR", "Движок и OCR", "Silnik i OCR", "Engine en OCR", "引擎与 OCR", "エンジンと OCR", "엔진 및 OCR"),
+    "Kasa ve yedekleme": ("Tresor & Backup", "Bóveda y copia", "Coffre et sauvegarde", "Cassaforte e backup", "Cofre e backup", "Хранилище и копии", "Skarbiec i kopie", "Kluis en back-up", "保险库与备份", "保管庫とバックアップ", "보관함 및 백업"),
+    "Seç…": ("Wählen…", "Elegir…", "Choisir…", "Scegli…", "Escolher…", "Выбрать…", "Wybierz…", "Kiezen…", "选择…", "選択…", "선택…"),
+    "Kuralı kaldır": ("Regel entfernen", "Quitar regla", "Retirer la règle", "Rimuovi regola", "Remover regra", "Удалить правило", "Usuń regułę", "Regel verwijderen", "移除规则", "ルールを削除", "규칙 제거"),
+}
+_LANG_DICTS = (DE, ES, FR, IT, PB, RU, PL, NL, ZH, JA, KO)
+for _k, _vals in _UI_COMMON.items():
+    for _d, _v in zip(_LANG_DICTS, _vals):
+        _d.setdefault(_k, _v)
+for _d in _LANG_DICTS:
+    for _k, _en_v in EN.items():
+        _d.setdefault(_k, _en_v)

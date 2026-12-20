@@ -15,11 +15,11 @@ import threading
 import time
 
 from PySide6.QtCore import Qt, QEvent, QSize, QThread, QTimer, Signal
-from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPixmap, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QProgressBar, QPushButton,
                                QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
-                               QTextBrowser, QVBoxLayout, QWidget)
+                               QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 
 from . import thumbs
 from .tasks import DatabaseTask, indexed_text
@@ -94,6 +94,7 @@ class Onizleme(QWidget):
         self._generation = 0
         self._expected = None
         self._fallback = ""
+        self._vurgular: list[str] = []
         # page rail state
         self._ray_loader = None
         self._durdurulan_raylar = []
@@ -299,6 +300,7 @@ class Onizleme(QWidget):
             thread.stop.set()
         self._ray_durdur()
         self._fallback = ""
+        self._vurgular: list[str] = []
         self._path = None
         self._password = None
         self._offset = 0
@@ -696,6 +698,7 @@ size change" would loop, because render hides then shows the canvas."""
         self.canvas.hide(); self.tablo.hide(); self.goruntu.hide(); self.metin.show()
         self.index_button.setText(t('Sayfa görüntüsüne dön'))
         self.metin.setPlainText(self._fallback or 'İndeks metni bulunamadı.')
+        self._metin_vurgula()
 
     def _load_more(self):
         if not self._path or self._password is None: return
@@ -730,6 +733,7 @@ size change" would loop, because render hides then shows the canvas."""
         text='\n\n'.join(f'[{label}]\n{raw}' for _,label,raw,_ in rows[:20])
         self._fallback=(self._fallback+'\n\n'+text).strip() if offset else text
         self.metin.setPlainText(self._fallback or 'İndeks metni bulunamadı.')
+        self._metin_vurgula()
         if offline or changed or (expected and expected[2]!='ok'):
             self.uyari.setText('Kaynak erişilemiyor; son indeks metni gösteriliyor.' if offline else
                 'Kaynak değişti; indeks önceki sürüme ait olabilir.' if changed else f'İçerik kısmi: {expected[3] or expected[2]}')
@@ -755,3 +759,57 @@ size change" would loop, because render hides then shows the canvas."""
             self.metin.setPlainText("Metin yok.")
             return
         self.metin.setPlainText("\n\n".join(f"[{lbl}]\n{txt}" for lbl, txt in rows))
+        self._metin_vurgula()
+
+    def vurgula_ayarla(self, terimler) -> None:
+        """Set terms to highlight and auto-scroll to inside the preview text view."""
+        import re
+        if isinstance(terimler, str):
+            clean = re.sub(r"<[^>]+>", " ", terimler)
+            tokens = [tok.strip(".,;:!?()[]{}\"'") for tok in clean.split()]
+        else:
+            tokens = [str(tok).strip() for tok in (terimler or ())]
+        seen = []
+        for tok in tokens:
+            low = tok.lower()
+            if len(low) >= 3 and low not in seen:
+                seen.append(low)
+            if len(seen) >= 8:
+                break
+        self._vurgular = seen
+        self._metin_vurgula()
+
+    def _metin_vurgula(self) -> None:
+        if not hasattr(self, "metin"):
+            return
+        terms = getattr(self, "_vurgular", ())
+        if not terms:
+            self.metin.setExtraSelections([])
+            return
+        from . import theme
+        p = theme.pal()
+        fmt = QTextCharFormat()
+        fmt.setBackground(QColor(p["marka_tint"]))
+        fmt.setForeground(QColor(p["metin"]))
+        doc = self.metin.document()
+        selections = []
+        first_cursor = None
+        for term in terms:
+            cur = QTextCursor(doc)
+            while True:
+                found = doc.find(term, cur)
+                if found.isNull():
+                    break
+                sel = QTextEdit.ExtraSelection()
+                sel.cursor = found
+                sel.format = fmt
+                selections.append(sel)
+                if first_cursor is None:
+                    first_cursor = found
+                cur = found
+                if len(selections) >= 120:
+                    break
+        self.metin.setExtraSelections(selections)
+        if first_cursor is not None:
+            self.metin.setTextCursor(first_cursor)
+            self.metin.ensureCursorVisible()

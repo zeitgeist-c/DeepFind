@@ -21,6 +21,38 @@ def history_filter_caption(values):
 STATUS={'pending':t('Bekliyor'),'ok':t('Tamamlandı'),'partial':t('Kısmi'),'encrypted':t('Kilitli'),
         'unsupported_content':t('İçerik motoru yok'),'corrupt':t('Hatalı'),'missing':t('Erişilemiyor'),'excluded':t('Hariç')}
 
+def status_label(state):
+    mapping = {
+        'pending': 'Bekliyor',
+        'ok': 'Aranabilir',
+        'partial': 'Kısmi',
+        'encrypted': 'Kilitli',
+        'unsupported_content': 'İçerik motoru yok',
+        'corrupt': 'Hatalı',
+        'missing': 'Erişilemiyor',
+        'excluded': 'Hariç',
+    }
+    return t(mapping[state]) if state in mapping else str(state or '')
+
+def error_label(code):
+    if not code:
+        return ''
+    mapping = {
+        'REINDEX_PENDING': 'Yeniden işlenecek',
+        'OCR_LOW_CONF': 'Düşük OCR kalitesi',
+        'UNREADABLE_IMAGE': 'Görsel okunamadı',
+    }
+    return t(mapping[code]) if code in mapping else str(code)
+
+def source_label(source):
+    if not source:
+        return t('—')
+    if source == 'ok':
+        return t('Kaynak erişilebilir')
+    if source == 'missing':
+        return t('Kaynak erişilemiyor')
+    return t('Kaynak: {kaynak}', kaynak=source)
+
 def job(window,key,operation,callback,writable=False,failed=None,with_stop=False):
     if (window.con is None and key!='restore') or window._locked or window._exiting: return
     previous=window._job_keys.get(key)
@@ -59,7 +91,7 @@ def install(w):
     filters=QHBoxLayout(); filters.setSpacing(9)
     w.file_filter=QLineEdit(); w.file_filter.setPlaceholderText(t('Dosya adı veya tam yol'))
     w.file_status=QComboBox(); w.file_status.addItem(t('Tüm durumlar'),'')
-    for value,caption in STATUS.items(): w.file_status.addItem(caption,value)
+    for value in STATUS: w.file_status.addItem(status_label(value),value)
     filters.addWidget(w.file_filter,1); filters.addWidget(w.file_status)
     w.file_notice=sayac(''); w.file_notice.hide(); filters.addWidget(w.file_notice); layout.addLayout(filters)
     from PySide6.QtGui import QStandardItemModel
@@ -76,7 +108,7 @@ def install(w):
     w.file_panel.addWidget(w.file_list)
     w.file_panel.addWidget(EmptyState(t('Henüz taranmış evrak yok'), t('Kaynak klasör ekleyip tarama başlattığınızda\nbelgeler burada listelenir.'), 'document'))
     split.addWidget(w.file_panel)
-    dosya=QWidget(); dl=QVBoxLayout(dosya); dl.setContentsMargins(16,14,16,16); dl.setSpacing(10)
+    dosya=QWidget(); dosya.setMinimumWidth(260); dl=QVBoxLayout(dosya); dl.setContentsMargins(16,14,16,16); dl.setSpacing(10)
     dl.addWidget(label(t('Seçili kayıt'),'eyebrow'))
     w.dosya_ad=label(t('Bir kayıt seçin'),'subheading'); w.dosya_ad.setWordWrap(True); dl.addWidget(w.dosya_ad)
     w.dosya_yol=label('','ikincil'); w.dosya_yol.setTextFormat(Qt.PlainText)
@@ -87,7 +119,14 @@ def install(w):
     dl.addStretch(1)
     w.dosya_onizle=QPushButton(t('Ön izle')); w.dosya_onizle.setProperty('birincil',True)
     w.dosya_onizle.clicked.connect(w._file_open); w.dosya_onizle.setEnabled(False); dl.addWidget(w.dosya_onizle)
-    split.addWidget(dosya); split.setStretchFactor(0,1); split.setStretchFactor(1,0); split.setSizes([560,300])
+    dosya_eylem=QHBoxLayout(); dosya_eylem.setSpacing(8)
+    w.dosya_kopyala=QPushButton(t('Yolu kopyala')); w.dosya_kopyala.setProperty('kucuk',True)
+    w.dosya_kopyala.clicked.connect(w._copy_dosya_path); w.dosya_kopyala.setEnabled(False)
+    w.dosya_klasor=QPushButton(t('Klasörü aç')); w.dosya_klasor.setProperty('kucuk',True)
+    w.dosya_klasor.clicked.connect(w._open_dosya_folder); w.dosya_klasor.setEnabled(False)
+    dosya_eylem.addWidget(w.dosya_kopyala); dosya_eylem.addWidget(w.dosya_klasor)
+    dl.addLayout(dosya_eylem)
+    split.addWidget(dosya); split.setStretchFactor(0,1); split.setStretchFactor(1,0); split.setSizes([560,320])
     w.dosya_split=split
     y2l.addWidget(split)
     layout.addWidget(yuzey2,1)
@@ -97,9 +136,12 @@ def install(w):
     w.ocr_review_button = QPushButton(t("OCR inceleme"))
     w.ocr_review_button.setProperty("kucuk", True)
     w.ocr_review_button.clicked.connect(lambda: show_ocr_review(w))
+    w.dup_button = QPushButton(t("Yinelenenler"))
+    w.dup_button.setProperty("kucuk", True)
+    w.dup_button.clicked.connect(lambda: show_duplicates(w))
     w.file_prev=QPushButton(t('Önceki')); w.file_prev.setProperty('kucuk',True); w.file_prev.clicked.connect(lambda:w._files_page(-1))
     w.file_next=QPushButton(t('Sonraki')); w.file_next.setProperty('kucuk',True); w.file_next.clicked.connect(lambda:w._files_page(1))
-    for button in (refresh,errors,w.ocr_review_button,w.file_prev,w.file_next): controls.addWidget(button)
+    for button in (refresh,errors,w.ocr_review_button,w.dup_button,w.file_prev,w.file_next): controls.addWidget(button)
     w.file_prev.setEnabled(False)
     w.file_next.setEnabled(False)
     controls.addStretch(1)
@@ -118,6 +160,8 @@ def install(w):
     w.file_debounce.timeout.connect(lambda:w._files_refresh(reset=True))
     w.file_filter.textChanged.connect(lambda:w.file_debounce.start()); w.file_status.currentIndexChanged.connect(lambda:w._files_refresh(reset=True))
     w.file_list.doubleClicked.connect(w._file_open)
+    from . import ui_actions
+    ui_actions.attach_archive_menu(w, w.file_list)
     w.nav.blockSignals(True); w.nav.clear(); w.nav.addItems([t("Ara"),t("Kaynaklar"),t("Tarama"),t("Geçmiş"),t("Taranmış Evraklar"),t("Ayarlar")]); w.nav.setCurrentRow(0); w.nav.blockSignals(False)
     w._nav_ikonlari()
     w.yigin.setCurrentIndex(0)
@@ -141,17 +185,21 @@ def files_refresh(w,reset=False):
         cache=(text,status,offset,rows)
         if w._list_cache.get('files')==cache:
             if hasattr(w, 'file_panel'): w.file_panel.setCurrentIndex(0 if rows else 1)
-            w.file_notice.setText(f'{offset+1}–{offset+len(w.file_rows)} kayıt' if rows else 'Kayıt bulunamadı.'); w.file_notice.show(); return
+            w.file_notice.setText(t('{start}–{end} kayıt', start=offset+1, end=offset+len(w.file_rows)) if rows else t('Kayıt bulunamadı.')); w.file_notice.show(); return
         w._list_cache['files']=cache
         w.file_rows=rows[:100]; w.file_model.clear()
-        for fid,path,name,ext,state,error,source in w.file_rows:
-            item=QStandardItem(f'{name}\n{path}\n{STATUS.get(state,state)} • {error or ""} • Kaynak: {source}')
+        for _fid,path,name,_ext,state,error,source in w.file_rows:
+            parts=[status_label(state)]
+            err_text=error_label(error)
+            if err_text: parts.append(err_text)
+            parts.append(source_label(source))
+            item=QStandardItem(f"{name}\n{path}\n{' • '.join(parts)}")
             item.setEditable(False); item.setData(path,Qt.UserRole+1); w.file_model.appendRow(item)
         if hasattr(w, 'file_panel'): w.file_panel.setCurrentIndex(0 if rows else 1)
         w._dosya_ayrinti()
         esleme={row[1]: i for i,row in enumerate(w.file_rows)}
         w._list_gorselleri(w.file_model,esleme,'_dosya_thumb_loader')
-        w.file_notice.setText(f'{offset+1}–{offset+len(w.file_rows)} kayıt' if rows else t('Kayıt bulunamadı.')); w.file_notice.show()
+        w.file_notice.setText(t('{start}–{end} kayıt', start=offset+1, end=offset+len(w.file_rows)) if rows else t('Kayıt bulunamadı.')); w.file_notice.show()
     def failed(message):
         w.file_notice.setText(t('İşlem tamamlanamadı: ') + message)
         cached = w._list_cache.get('files')
@@ -425,7 +473,7 @@ def refresh_history(w):
             if w._list_cache.get('history')==rows: return
             w._list_cache['history']=rows
         w.gecmis_model.clear()
-        for qid,q,f,p,_tip in rows:
+        for qid,q,f,_p,_tip in rows:
             ozet=history_filter_caption(history.read_filters(f))
             item=QStandardItem(q+'\n'+ozet); item.setEditable(False); item.setData(qid); item.setData((q,f),Qt.UserRole+1); w.gecmis_model.appendRow(item)
         w.gecmis_sayi.setText(f'{len(rows)} {t("arama")}')
@@ -433,3 +481,116 @@ def refresh_history(w):
             w.gecmis_panel.setCurrentIndex(0 if rows else 1)
         w._gecmis_ayrinti()
     job(w,'history',history.list_all,ready)
+
+
+def show_duplicates(w):
+    """Show verified exact-duplicate file groups (SHA-256)."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QApplication
+    from . import dup
+
+    dialog = QDialog(w)
+    dialog.setWindowTitle(t("DeepFind • Yinelenen dosyalar"))
+    dialog.resize(680, 460)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(16, 16, 16, 16)
+    layout.setSpacing(10)
+    info = QLabel(t("Yinelenen gruplar yükleniyor…"))
+    info.setWordWrap(True)
+    layout.addWidget(info)
+    lst = QListWidget()
+    lst.setObjectName("cardList")
+    layout.addWidget(lst, 1)
+    actions = QHBoxLayout()
+    copy_btn = QPushButton(t("Yolu kopyala"))
+    copy_btn.setProperty("kucuk", True)
+    copy_btn.setEnabled(False)
+    open_btn = QPushButton(t("Klasörü aç"))
+    open_btn.setProperty("kucuk", True)
+    open_btn.setEnabled(False)
+    recycle_btn = QPushButton(t("Geri Dönüşüm Kutusuna Taşı"))
+    recycle_btn.setProperty("kucuk", True)
+    recycle_btn.setProperty("tehlike", True)
+    recycle_btn.setEnabled(False)
+    close_btn = QPushButton(t("Kapat"))
+    close_btn.setProperty("kucuk", True)
+    actions.addWidget(copy_btn)
+    actions.addWidget(open_btn)
+    actions.addWidget(recycle_btn)
+    actions.addStretch(1)
+    actions.addWidget(close_btn)
+    layout.addLayout(actions)
+
+    def current_path():
+        item = lst.currentItem()
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def sync_buttons():
+        ok = bool(current_path())
+        copy_btn.setEnabled(ok)
+        open_btn.setEnabled(ok)
+        recycle_btn.setEnabled(ok)
+
+    def do_copy():
+        p = current_path()
+        if p:
+            QApplication.clipboard().setText(p)
+            if hasattr(w, "_toast_goster"):
+                w._toast_goster(t("Dosya yolu kopyalandı."))
+
+    def do_open():
+        p = current_path()
+        if p:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(p)))
+
+    def do_recycle():
+        from PySide6.QtWidgets import QMessageBox
+        p = current_path()
+        if not p:
+            return
+        reply = QMessageBox.question(
+            dialog,
+            t("Geri Dönüşüm Kutusuna Taşı"),
+            t("Bu dosya Geri Dönüşüm Kutusu'na taşınsın mı?\n{path}", path=p),
+        )
+        if reply != QMessageBox.Yes:
+            return
+        if dup.move_to_recycle_bin(w.con, p):
+            if hasattr(w, "_toast_goster"):
+                w._toast_goster(t("Dosya Geri Dönüşüm Kutusu'na taşındı."))
+            job(w, "duplicates", dup.groups, ready, failed=failed)
+        else:
+            QMessageBox.warning(dialog, t("Hata"), t("Dosya Geri Dönüşüm Kutusu'na taşınamadı."))
+
+    lst.currentRowChanged.connect(lambda _r: sync_buttons())
+    copy_btn.clicked.connect(do_copy)
+    open_btn.clicked.connect(do_open)
+    recycle_btn.clicked.connect(do_recycle)
+    close_btn.clicked.connect(dialog.close)
+
+    def ready(groups_list):
+        lst.clear()
+        if not groups_list:
+            info.setText(t("Doğrulanmış yinelenen dosya bulunamadı."))
+            sync_buttons()
+            return
+        total_files = sum(len(g["paths"]) for g in groups_list)
+        info.setText(t("{groups} yinelenen grup ({files} dosya).", groups=len(groups_list), files=total_files))
+        for g in groups_list:
+            short_sha = g["sha256"][:12]
+            for path in g["paths"]:
+                item = QListWidgetItem(f"[{short_sha} • {len(g['paths'])}] {path}")
+                item.setData(Qt.UserRole, path)
+                item.setToolTip(path)
+                lst.addItem(item)
+        if lst.count():
+            lst.setCurrentRow(0)
+        sync_buttons()
+
+    def failed(message):
+        info.setText(t("İşlem tamamlanamadı: ") + message)
+
+    job(w, "duplicates", dup.groups, ready, failed=failed)
+    dialog.show()
+    return dialog

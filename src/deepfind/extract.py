@@ -111,7 +111,7 @@ def extract_window(path, ext, size, cursor=0, batch=100):
     from itertools import islice
     def units():
         for segment in result.segments:
-            for part,start,end in chunks(segment):
+            for part,start,_end in chunks(segment):
                 part.start_offset=start
                 yield part
     parts=list(islice(units(),cursor,cursor+batch+1))

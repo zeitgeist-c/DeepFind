@@ -49,7 +49,7 @@ def sayfa_basi(baslik, aciklama=""):
     bar.setObjectName("headBar")
     bar.setAttribute(Qt.WA_StyledBackground, True)
     outer = QHBoxLayout(bar)
-    outer.setContentsMargins(24, 15, 24, 15)
+    outer.setContentsMargins(22, 13, 22, 13)
     outer.setSpacing(16)
     text = QVBoxLayout()
     text.setContentsMargins(0, 0, 0, 0)
@@ -80,6 +80,8 @@ def sayac(text=""):
     """Counter badge."""
     chip = QLabel(text)
     chip.setProperty("sayac", True)
+    chip.setAlignment(Qt.AlignCenter)
+    chip.setMinimumWidth(26)
     chip.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
     return chip
 
@@ -138,7 +140,7 @@ def ayar_satiri(baslik, ipucu, denetim):
     """Settings row: title+hint left, control right; hairline rule below."""
     satir = QWidget()
     outer = QHBoxLayout(satir)
-    outer.setContentsMargins(2, 12, 2, 12)
+    outer.setContentsMargins(4, 11, 4, 11)
     outer.setSpacing(20)
     sol = QVBoxLayout()
     sol.setContentsMargins(0, 0, 0, 0)

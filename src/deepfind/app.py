@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import sys
 import threading
 import time
@@ -17,7 +18,7 @@ from PySide6.QtCore import (QObject, QThread, QTimer, Signal, Slot, Qt,
                             QTime, QRect, QSize, QItemSelection, QItemSelectionModel)
 from PySide6.QtCore import QUrl
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtGui import QAction, QStandardItem, QStandardItemModel, QColor, QPixmap
+from PySide6.QtGui import QAction, QKeySequence, QShortcut, QStandardItem, QStandardItemModel, QColor, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QFileDialog,
                                QHBoxLayout, QLabel, QLineEdit, QListView,
@@ -33,10 +34,10 @@ from . import scan as scan_mod, scan_summary
 from . import update as update_mod
 from .preview import Onizleme
 from .version import __version__
-from .ui import (ayar_satiri, bolum, bolme, brand, card, ilerleme_cubugu, label, sayac,
+from .ui import (ayar_satiri, ayrac_d, bolum, bolme, brand, card, ilerleme_cubugu, label, sayac,
                  sayfa_basi, stat_seridi, Toast, EmptyState, CardDelegate, GorselKutusu,
                  Cip, GridDelegate)
-from . import archive_ui
+from . import archive_ui, ui_actions
 from .theme import t
 
 # Screens are addressed by a stable key; only the visible title is translated,
@@ -92,7 +93,7 @@ class RailDelegate(QStyledItemDelegate):
         painter.setRenderHint(painter.RenderHint.Antialiasing)
         rect = QRectF(option.rect.adjusted(2, 2, -2, -2))
         if selected or hovered:
-            painter.setPen(Qt.NoPen)
+            painter.setPen(QPen(QColor(p["sinir"]), 1.0) if selected else Qt.NoPen)
             painter.setBrush(QColor(p["ray_aktif"] if selected else p["ray_hover"]))
             painter.drawRoundedRect(rect, 9, 9)
         if selected:
@@ -848,6 +849,30 @@ class AnaPencere(QMainWindow):
         self._nav_ikonlari()
         self.nav.currentRowChanged.connect(self._ekran)
         side.addWidget(self.nav, 1)
+        self.rail_status_card = QFrame()
+        self.rail_status_card.setObjectName("railStatusCard")
+        status_layout = QVBoxLayout(self.rail_status_card)
+        status_layout.setContentsMargins(10, 10, 10, 10)
+        status_layout.setSpacing(8)
+        self.tarama_pill = label(t("Kasa açık"), "pill")
+        self.tarama_pill.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        status_layout.addWidget(self.tarama_pill, 0, Qt.AlignLeft)
+        self.tara_btn = QPushButton(t("Şimdi tara"))
+        self.tara_btn.setProperty("kucuk", True)
+        self.tara_btn.setProperty("birincil", False)
+        self.tara_btn.setProperty("ghost", False)
+        self.tara_btn.clicked.connect(self._tara_baslat)
+        status_layout.addWidget(self.tara_btn)
+        self.tema_sec = QComboBox()
+        self.tema_sec.setProperty("kucuk", True)
+        for caption, value in [(t("Sistem teması"), "sistem"), (t("Açık tema"), "acik"), (t("Koyu tema"), "koyu")]:
+            self.tema_sec.addItem(caption, value)
+        self.tema_sec.setCurrentIndex(max(0, self.tema_sec.findData(migrate.get_setting(self.con, "tema", "sistem"))))
+        self.tema_sec.setAccessibleName(t("Tema"))
+        self.tema_sec.currentIndexChanged.connect(lambda _: self._tema_degistir(self.tema_sec.currentData()))
+        status_layout.addWidget(self.tema_sec)
+        side.addWidget(self.rail_status_card)
+        side.addSpacing(8)
         side.addWidget(bolme())
         self.rail_toggle = QPushButton(t("Menüyü daralt"))
         self.rail_toggle.setIcon(theme.symbol_icon("left"))
@@ -910,6 +935,23 @@ class AnaPencere(QMainWindow):
             tools.addWidget(button)
         tools.addStretch(1)
         preview_layout.addLayout(tools)
+        meta_tools = QHBoxLayout()
+        meta_tools.setSpacing(8)
+        self.preview_tag_input = QLineEdit()
+        self.preview_tag_input.setPlaceholderText(t("Etiket ekle…"))
+        self.preview_tag_btn = QPushButton(t("Etiketle"))
+        self.preview_tag_btn.setProperty("kucuk", True)
+        self.preview_tag_btn.clicked.connect(self._preview_tag_add)
+        self.preview_note_input = QLineEdit()
+        self.preview_note_input.setPlaceholderText(t("Belge notu…"))
+        self.preview_note_btn = QPushButton(t("Notu kaydet"))
+        self.preview_note_btn.setProperty("kucuk", True)
+        self.preview_note_btn.clicked.connect(self._preview_note_save)
+        meta_tools.addWidget(self.preview_tag_input, 1)
+        meta_tools.addWidget(self.preview_tag_btn)
+        meta_tools.addWidget(self.preview_note_input, 2)
+        meta_tools.addWidget(self.preview_note_btn)
+        preview_layout.addLayout(meta_tools)
         gezinme = QHBoxLayout()
         gezinme.setSpacing(8)
         self.preview_once = QPushButton(t("‹ Önceki belge"))
@@ -937,26 +979,65 @@ class AnaPencere(QMainWindow):
         self.setStatusBar(self.durum)
         self._durum_yaz()
         self._tema_yenile()
+        self._kisayollar()
+
+    def _kisayollar(self):
+        """Desktop keyboard shortcuts: Ctrl+K/F search, Ctrl+1..6 screens, F5 refresh."""
+        self._shortcuts = []
+        for combo in ("Ctrl+K", "Ctrl+F"):
+            sc = QShortcut(QKeySequence(combo), self)
+            sc.setContext(Qt.WindowShortcut)
+            sc.activated.connect(self._arama_odakla)
+            self._shortcuts.append(sc)
+        for idx in range(len(EKRAN_ANAHTARLARI)):
+            sc = QShortcut(QKeySequence(f"Ctrl+{idx + 1}"), self)
+            sc.setContext(Qt.WindowShortcut)
+            sc.activated.connect(lambda i=idx: self.nav.setCurrentRow(i))
+            self._shortcuts.append(sc)
+        sc_f5 = QShortcut(QKeySequence("F5"), self)
+        sc_f5.setContext(Qt.WindowShortcut)
+        sc_f5.activated.connect(self._aktif_ekrani_yenile)
+        self._shortcuts.append(sc_f5)
+        sc_qs = QShortcut(QKeySequence("Ctrl+Shift+Space"), self)
+        sc_qs.setContext(Qt.WindowShortcut)
+        sc_qs.activated.connect(self._hizli_arama_ac)
+        self._shortcuts.append(sc_qs)
+
+    def _hizli_arama_ac(self):
+        from .quick_search import QuickSearchDialog
+        if getattr(self, "_quick_dialog", None) is None:
+            self._quick_dialog = QuickSearchDialog(self)
+        self._quick_dialog.input.selectAll()
+        self._quick_dialog.show()
+        self._quick_dialog.raise_()
+        self._quick_dialog.activateWindow()
+        self._quick_dialog.input.setFocus()
+
+    def _arama_odakla(self):
+        self.nav.setCurrentRow(0)
+        if getattr(self, "arama_kutu", None) is not None:
+            self.arama_kutu.setFocus(Qt.ShortcutFocusReason)
+            self.arama_kutu.selectAll()
+
+    def _aktif_ekrani_yenile(self):
+        idx = self.yigin.currentIndex()
+        if not (0 <= idx < len(EKRAN_ANAHTARLARI)):
+            return
+        anahtar = EKRAN_ANAHTARLARI[idx]
+        if anahtar == "arama":
+            self._ara_simdi()
+        elif anahtar == "kaynaklar":
+            self._kok_tazele()
+            self._haric_tazele()
+        elif anahtar == "gecmis":
+            self._gecmis_tazele()
+        elif anahtar == "dosyalar":
+            self._files_refresh(reset=True)
 
     def _toolbar(self):
-        """Title strip: page title + status badge + shared actions."""
+        """Title strip: compact page title and description only."""
         self.head_bar = sayfa_basi(t("Ara"), t("Dosya adı, içerik ve klasör bağlamıyla arayın."))
         self.workspace.insertWidget(0, self.head_bar)
-        self.tarama_pill = label(t("Kasa açık"), "pill")
-        self.tarama_pill.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self.head_bar.denetim.addWidget(self.tarama_pill, 0, Qt.AlignVCenter)
-        self.tara_btn = QPushButton(t("Şimdi tara"))
-        self.tara_btn.setProperty("kucuk", True)
-        self.tara_btn.clicked.connect(self._tara_baslat)
-        self.head_bar.denetim.addWidget(self.tara_btn)
-        self.tema_sec = QComboBox()
-        self.tema_sec.setProperty("kucuk", True)
-        for caption, value in [(t("Sistem teması"), "sistem"), (t("Açık tema"), "acik"), (t("Koyu tema"), "koyu")]:
-            self.tema_sec.addItem(caption, value)
-        self.tema_sec.setCurrentIndex(max(0, self.tema_sec.findData(migrate.get_setting(self.con, "tema", "sistem"))))
-        self.tema_sec.setAccessibleName(t("Tema"))
-        self.tema_sec.currentIndexChanged.connect(lambda _: self._tema_degistir(self.tema_sec.currentData()))
-        self.head_bar.denetim.addWidget(self.tema_sec)
 
     def _nav_ikonlari(self):
         from PySide6.QtCore import QSize
@@ -968,7 +1049,7 @@ class AnaPencere(QMainWindow):
         """Refresh code-generated icons when the theme changes."""
         self._nav_ikonlari()
         self.rail_toggle.setIcon(theme.symbol_icon("right" if self._collapsed else "left"))
-        for button, title in self.rail_actions:
+        for button, _title in self.rail_actions:
             button.setIcon(theme.symbol_icon("exit"))
         if hasattr(self, "onizleme"):
             self.onizleme.yenile()
@@ -1022,6 +1103,8 @@ so it walks every page on the stack."""
         self._collapsed = not self._collapsed
         self.rail.setFixedWidth(86 if self._collapsed else self._rail_width)
         self.rail_brand.setVisible(not self._collapsed)
+        if hasattr(self, "rail_status_card"):
+            self.rail_status_card.setVisible(not self._collapsed)
         self.rail_toggle.setText("" if self._collapsed else t("Menüyü daralt"))
         self.rail_toggle.setIcon(theme.symbol_icon("right" if self._collapsed else "left"))
         self.rail.layout().setContentsMargins(10 if self._collapsed else 12, 16, 10 if self._collapsed else 12, 14)
@@ -1070,10 +1153,40 @@ so it walks every page on the stack."""
         if self.con is None or self._locked: return
         self._preview_result = result
         self.preview_path.setText(result['path'])
+        vurgular = getattr(self, "_sorgu_serbest", "") or result.get("snippet", "")
+        self.onizleme.vurgula_ayarla(vurgular)
+        if hasattr(self, "preview_note_input"):
+            fid = result.get("file_id")
+            self.preview_note_input.setText(rank.get_note(self.con, fid) if fid else "")
+            self.preview_tag_input.clear()
         self.onizleme.goster(self.con,result,self._sifre)
         self._onizleme_konum()
         self.preview_dialog.show(); self.preview_dialog.raise_()
         self.onizleme.setFocus()
+
+    def _preview_tag_add(self):
+        res = getattr(self, "_preview_result", None)
+        tag = self.preview_tag_input.text().strip().lower()
+        if not res or not res.get("file_id") or not tag or self.con is None:
+            return
+        try:
+            rank.set_tag(self.con, res["file_id"], tag)
+            self.preview_tag_input.clear()
+            self._toast_goster(t("Etiket eklendi."))
+            self._secim_guncelle()
+        except Exception:
+            self.durum.showMessage(t("Etiket eklenemedi."), 5000)
+
+    def _preview_note_save(self):
+        res = getattr(self, "_preview_result", None)
+        if not res or not res.get("file_id") or self.con is None:
+            return
+        try:
+            rank.set_note(self.con, res["file_id"], self.preview_note_input.text())
+            self._toast_goster(t("Not kaydedildi."))
+            self._secim_guncelle()
+        except Exception:
+            self.durum.showMessage(t("Not kaydedilemedi."), 5000)
 
     def _onizleme_satir(self):
         """The previewed document's row in the search results (None when absent)."""
@@ -1111,20 +1224,46 @@ so it walks every page on the stack."""
         self._sec(self.sonuc_model.index(hedef, 0))
 
     def _copy_path(self):
-        QApplication.clipboard().setText(self.preview_path.text())
+        yol = self.preview_path.text().strip()
+        if yol:
+            QApplication.clipboard().setText(yol)
+            self._toast_goster(t("Dosya yolu kopyalandı."))
 
     def _copy_result_path(self):
-        idx=self.sonuc_liste.currentIndex()
-        if idx.isValid() and idx.row()<len(self.sonuclar):
-            QApplication.clipboard().setText(self.sonuclar[idx.row()]['path'])
+        secili = self._secili_dosya()
+        if secili is not None and secili.get("path"):
+            QApplication.clipboard().setText(secili["path"])
+            self._toast_goster(t("Dosya yolu kopyalandı."))
+
+    def _open_result_folder(self):
+        from PySide6.QtGui import QDesktopServices
+        secili = self._secili_dosya()
+        if secili is not None and secili.get("path"):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(secili["path"])))
+
+    def _copy_dosya_path(self):
+        yol = self.dosya_yol.text().strip()
+        if yol:
+            QApplication.clipboard().setText(yol)
+            self._toast_goster(t("Dosya yolu kopyalandı."))
+
+    def _open_dosya_folder(self):
+        from PySide6.QtGui import QDesktopServices
+        yol = self.dosya_yol.text().strip()
+        if yol:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(yol)))
 
     def _open_folder(self):
         from PySide6.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(self.preview_path.text())))
+        yol = self.preview_path.text().strip()
+        if yol:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(yol)))
 
     def _open_file(self):
         from PySide6.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl.fromLocalFile(self.preview_path.text()))
+        yol = self.preview_path.text().strip()
+        if yol:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(yol))
 
     def _files_refresh(self,reset=False):
         archive_ui.files_refresh(self,reset)
@@ -1143,16 +1282,25 @@ so it walks every page on the stack."""
             self.dosya_yol.clear()
             self.dosya_bilgi.clear()
             self.dosya_onizle.setEnabled(False)
+            if hasattr(self, "dosya_kopyala"):
+                self.dosya_kopyala.setEnabled(False)
+            if hasattr(self, "dosya_klasor"):
+                self.dosya_klasor.setEnabled(False)
             return
         _fid, yol, ad, _uz, durum, hata, kaynak = satir
         self.dosya_ad.setText(ad)
         self.dosya_yol.setText(yol)
-        parca = [archive_ui.STATUS.get(durum, durum)]
-        if hata:
-            parca.append(hata)
-        parca.append("Kaynak: " + (kaynak or t("—")))
+        parca = [archive_ui.status_label(durum)]
+        hata_metni = archive_ui.error_label(hata)
+        if hata_metni:
+            parca.append(hata_metni)
+        parca.append(archive_ui.source_label(kaynak))
         self.dosya_bilgi.setText("  •  ".join(parca))
         self.dosya_onizle.setEnabled(True)
+        if hasattr(self, "dosya_kopyala"):
+            self.dosya_kopyala.setEnabled(bool(yol))
+        if hasattr(self, "dosya_klasor"):
+            self.dosya_klasor.setEnabled(bool(yol))
 
     def _coverage_report(self):
         if self.con is None: return
@@ -1161,14 +1309,14 @@ so it walks every page on the stack."""
         more=QPushButton(t('Sonraki hatalar')); layout.addWidget(more)
         state={'offset':0,'generation':self._job_generation}
         def load():
-            offset=state['offset']; text.appendPlainText('Kapsam raporu yükleniyor…')
+            offset=state['offset']; text.appendPlainText(t('Kapsam raporu yükleniyor…'))
             def operation(con):
                 return con.execute('SELECT path,error_code FROM scan_errors ORDER BY run_id DESC,path LIMIT 101 OFFSET ?',(offset,)).fetchall(),con.execute('SELECT index_status,count(*) FROM files GROUP BY index_status').fetchall()
             def ready(value):
                 if not dialog.isVisible(): return
                 rows,counts=value
-                if offset==0: text.setPlainText('\n'.join(f'{archive_ui.STATUS.get(s,s)}: {n}' for s,n in counts)+'\n\nErişim hataları:')
-                text.appendPlainText('\n'.join(f'{path} • {code}' for path,code in rows[:100]) or 'Kayıtlı erişim hatası yok.')
+                if offset==0: text.setPlainText('\n'.join(f'{archive_ui.status_label(s)}: {n}' for s,n in counts)+'\n\n'+t('Erişim hataları:'))
+                text.appendPlainText('\n'.join(f'{path} • {code}' for path,code in rows[:100]) or t('Kayıtlı erişim hatası yok.'))
                 state['offset']+=min(100,len(rows)); more.setEnabled(len(rows)>100)
             archive_ui.job(self,'coverage_report',operation,ready)
         more.clicked.connect(load); dialog.show(); load()
@@ -1213,6 +1361,22 @@ so it walks every page on the stack."""
                 QTimer.singleShot(0, self._source_layout)
             except RuntimeError:
                 pass
+        if _o in (getattr(self, "sources_page", None), getattr(self, "kok_liste", None)):
+            if ev.type() == QEvent.DragEnter:
+                mime = ev.mimeData()
+                if mime and mime.hasUrls() and any(
+                    u.isLocalFile() and os.path.isdir(u.toLocalFile()) for u in mime.urls()
+                ):
+                    ev.acceptProposedAction()
+                    return True
+            elif ev.type() == QEvent.Drop:
+                mime = ev.mimeData()
+                dirs = [u.toLocalFile() for u in (mime.urls() if mime else ())
+                        if u.isLocalFile() and os.path.isdir(u.toLocalFile())]
+                if dirs:
+                    ev.acceptProposedAction()
+                    self._kok_klasorler_ekle(dirs)
+                    return True
         if ev.type() in (QEvent.MouseMove, QEvent.KeyPress, QEvent.MouseButtonPress):
             self._son_hareket = dt.datetime.now()
         return super().eventFilter(_o, ev)
@@ -1282,6 +1446,71 @@ so it walks every page on the stack."""
         self._debounce.timeout.connect(self._ara_simdi)
         self.arama_kutu.textChanged.connect(lambda _t: self._debounce.start())
 
+        # -- yatay filtre şeridi (Maket 1: Odaklı Çalışma Alanı) --
+        filter_bar = QFrame()
+        filter_bar.setObjectName("filterBar")
+        fb_outer = QVBoxLayout(filter_bar)
+        fb_outer.setContentsMargins(12, 9, 12, 9)
+        fb_outer.setSpacing(7)
+        fb_row = QHBoxLayout()
+        fb_row.setContentsMargins(0, 0, 0, 0)
+        fb_row.setSpacing(8)
+        self.yil_filtre = QLineEdit()
+        self.yil_filtre.setPlaceholderText(t("Yıl (ör. 2024 veya 2024-2026)"))
+        self.yil_filtre.setMaximumWidth(165)
+        self.tur_filtre = QComboBox()
+        self.tur_filtre.addItems([t("tümü"), *scan_mod.TUM_TURLER])
+        self.tur_filtre.setMinimumWidth(100)
+        self.sirket_filtre = QLineEdit()
+        self.sirket_filtre.setPlaceholderText(t("Şirket veya klasör"))
+        self.etiket_filtre = QLineEdit()
+        self.etiket_filtre.setPlaceholderText(t("Etiket (ör. vergi, -taslak)"))
+        fb_row.addWidget(self.yil_filtre)
+        fb_row.addWidget(self.tur_filtre)
+        fb_row.addWidget(self.sirket_filtre, 1)
+        fb_row.addWidget(self.etiket_filtre, 1)
+        fb_row.addWidget(ayrac_d())
+        self.kayitli_liste = QComboBox()
+        self.kayitli_liste.setPlaceholderText(t("Kayıtlı arama"))
+        self.kayitli_liste.setMinimumWidth(135)
+        self.kayitli_liste.activated.connect(self._kayitli_calistir)
+        fb_row.addWidget(self.kayitli_liste)
+        self.kaydet_btn = QPushButton(t("Kaydet"))
+        self.kaydet_btn.setProperty("kucuk", True)
+        self.kaydet_btn.clicked.connect(self._arama_kaydet)
+        fb_row.addWidget(self.kaydet_btn)
+        self.kayit_sil_btn = QPushButton(t("Sil"))
+        self.kayit_sil_btn.setProperty("kucuk", True)
+        self.kayit_sil_btn.clicked.connect(self._kayitli_sil)
+        fb_row.addWidget(self.kayit_sil_btn)
+        fb_outer.addLayout(fb_row)
+        self.yil_filtre.textChanged.connect(lambda _t: self._ara_simdi())
+        self.tur_filtre.currentTextChanged.connect(lambda _t: self._ara_simdi())
+        self.sirket_filtre.textChanged.connect(lambda _t: self._ara_simdi())
+        self.etiket_filtre.textChanged.connect(lambda _t: self._ara_simdi())
+        # Aktif filtre çipleri satırı: filtre_cipleri yalnız Cip widget'ları içerir.
+        self.filtre_cip_satir = QWidget()
+        cip_satir = QHBoxLayout(self.filtre_cip_satir)
+        cip_satir.setContentsMargins(0, 0, 0, 0)
+        cip_satir.setSpacing(6)
+        self.filtre_sayi = sayac("")
+        self.filtre_sayi.hide()
+        cip_satir.addWidget(self.filtre_sayi)
+        self.filtre_cipleri = QHBoxLayout()
+        self.filtre_cipleri.setContentsMargins(0, 0, 0, 0)
+        self.filtre_cipleri.setSpacing(6)
+        cip_satir.addLayout(self.filtre_cipleri)
+        self.filtre_sifirla = QPushButton(t("Filtreleri sıfırla"))
+        self.filtre_sifirla.setProperty("kucuk", True)
+        self.filtre_sifirla.setProperty("ghost", True)
+        self.filtre_sifirla.setToolTip(t("Tüm arama filtrelerini temizler"))
+        self.filtre_sifirla.clicked.connect(lambda: self._filtre_temizle())
+        self.filtre_sifirla.hide()
+        cip_satir.addWidget(self.filtre_sifirla)
+        cip_satir.addStretch(1)
+        fb_outer.addWidget(self.filtre_cip_satir)
+        k.addWidget(filter_bar)
+
         yuzey = QFrame()
         yuzey.setObjectName("card")
         yuzey_layout = QHBoxLayout(yuzey)
@@ -1289,97 +1518,6 @@ so it walks every page on the stack."""
         yuzey_layout.setSpacing(0)
         islik = QSplitter(Qt.Horizontal)
         islik.setChildrenCollapsible(False)
-
-        # -- filtre sutunu --
-        filtre = QWidget()
-        filtre.setObjectName("sideRail")
-        filtre.setAttribute(Qt.WA_StyledBackground, True)
-        fl = QVBoxLayout(filtre)
-        fl.setContentsMargins(16, 16, 16, 16)
-        fl.setSpacing(10)
-        kaydir = QScrollArea()
-        kaydir.setWidgetResizable(True)
-        kaydir.setFrameShape(QScrollArea.NoFrame)
-        ic = QWidget()
-        form = QVBoxLayout(ic)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(10)
-        fl.addWidget(kaydir, 1)
-        kaydir.setWidget(ic)
-        form.addWidget(bolum(t("Filtreler")))
-        self.filtre_sayi = sayac("")
-        self.filtre_sayi.hide()
-        form.addWidget(self.filtre_sayi)
-        # Active filters right under the header: removable chips + reset.
-        self.filtre_cipleri = QVBoxLayout()
-        self.filtre_cipleri.setSpacing(5)
-        form.addLayout(self.filtre_cipleri)
-        self.filtre_sifirla = QPushButton(t("Filtreleri sıfırla"))
-        self.filtre_sifirla.setProperty("kucuk", True)
-        self.filtre_sifirla.setToolTip(t("Tüm arama filtrelerini temizler"))
-        self.filtre_sifirla.clicked.connect(lambda: self._filtre_temizle())
-        self.filtre_sifirla.hide()
-        form.addWidget(self.filtre_sifirla)
-        self.yil_filtre = QLineEdit()
-        self.yil_filtre.setPlaceholderText(t("Yıl (ör. 2024)"))
-        self.tur_filtre = QComboBox()
-        self.tur_filtre.addItems([t("tümü"), *scan_mod.TUM_TURLER])
-        self.sirket_filtre = QLineEdit()
-        self.sirket_filtre.setPlaceholderText(t("Şirket veya klasör"))
-        self.etiket_filtre = QLineEdit()
-        self.etiket_filtre.setPlaceholderText(t("Etiket"))
-        for baslik, x in ((t("Yıl"), self.yil_filtre), (t("Tür"), self.tur_filtre),
-                          (t("Şirket veya klasör"), self.sirket_filtre), (t("Etiket"), self.etiket_filtre)):
-            alan = QVBoxLayout()
-            alan.setSpacing(4)
-            alan.addWidget(label(baslik, "ikincil"))
-            alan.addWidget(x)
-            form.addLayout(alan)
-        self.yil_filtre.textChanged.connect(lambda _t: self._ara_simdi())
-        self.tur_filtre.currentTextChanged.connect(lambda _t: self._ara_simdi())
-        self.sirket_filtre.textChanged.connect(lambda _t: self._ara_simdi())
-        self.etiket_filtre.textChanged.connect(lambda _t: self._ara_simdi())
-        form.addSpacing(4)
-        form.addWidget(bolme())
-        form.addSpacing(4)
-        form.addWidget(bolum(t("Kayıtlı aramalar")))
-        self.kayitli_liste = QComboBox()
-        self.kayitli_liste.setPlaceholderText(t("Kayıtlı arama"))
-        self.kayitli_liste.activated.connect(self._kayitli_calistir)
-        form.addWidget(self.kayitli_liste)
-        kayit_satir = QHBoxLayout()
-        kayit_satir.setSpacing(8)
-        self.kaydet_btn = QPushButton(t("Kaydet"))
-        self.kaydet_btn.setProperty("kucuk", True)
-        self.kaydet_btn.clicked.connect(self._arama_kaydet)
-        kayit_satir.addWidget(self.kaydet_btn)
-        self.kayit_sil_btn = QPushButton(t("Sil"))
-        self.kayit_sil_btn.setProperty("kucuk", True)
-        self.kayit_sil_btn.clicked.connect(self._kayitli_sil)
-        kayit_satir.addWidget(self.kayit_sil_btn)
-        kayit_satir.addStretch(1)
-        form.addLayout(kayit_satir)
-        form.addSpacing(4)
-        form.addWidget(bolme())
-        form.addSpacing(4)
-        form.addWidget(bolum(t("Etiket")))
-        self.etiket_yaz = QLineEdit()
-        self.etiket_yaz.setPlaceholderText(t("Seçili sonuca etiket"))
-        form.addWidget(self.etiket_yaz)
-        etiket_satir = QHBoxLayout()
-        etiket_satir.setSpacing(8)
-        self.etiket_ekle_btn = QPushButton(t("Etiketle"))
-        self.etiket_ekle_btn.setProperty("kucuk", True)
-        self.etiket_ekle_btn.clicked.connect(self._etiket_ekle)
-        etiket_satir.addWidget(self.etiket_ekle_btn)
-        self.etiket_sil_btn = QPushButton(t("Etiketi kaldır"))
-        self.etiket_sil_btn.setProperty("kucuk", True)
-        self.etiket_sil_btn.clicked.connect(self._etiket_sil)
-        etiket_satir.addWidget(self.etiket_sil_btn)
-        etiket_satir.addStretch(1)
-        form.addLayout(etiket_satir)
-        form.addStretch(1)
-        islik.addWidget(filtre)
 
         # -- sonuc sutunu --
         orta = QWidget()
@@ -1491,6 +1629,7 @@ so it walks every page on the stack."""
         for gorunum in (self.sonuc_liste, self.sonuc_izgara):
             gorunum.selectionModel().selectionChanged.connect(
                 lambda *_a: self._secim_guncelle_bulk())
+            ui_actions.attach_result_menu(self, gorunum)
         self.sonuc_panel = QStackedWidget()
         self.sonuc_panel.addWidget(self.sonuc_liste)   # 0: row/compact
         self.sonuc_panel.addWidget(self.sonuc_izgara)  # 1: grid
@@ -1540,6 +1679,18 @@ so it walks every page on the stack."""
         self.secim_yol.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.secim_yol.setWordWrap(True)
         al.addWidget(self.secim_yol)
+        self.secim_pasaj_kart = QFrame()
+        self.secim_pasaj_kart.setObjectName("subCard")
+        pasaj_l = QVBoxLayout(self.secim_pasaj_kart)
+        pasaj_l.setContentsMargins(10, 8, 10, 8)
+        pasaj_l.setSpacing(3)
+        pasaj_l.addWidget(label(t("Eşleşen pasaj"), "eyebrow"))
+        self.secim_pasaj = label("", "ikincil")
+        self.secim_pasaj.setWordWrap(True)
+        self.secim_pasaj.setTextFormat(Qt.PlainText)
+        pasaj_l.addWidget(self.secim_pasaj)
+        self.secim_pasaj_kart.hide()
+        al.addWidget(self.secim_pasaj_kart)
         al.addWidget(bolme())
         self.secim_tur = label("", "ikincil")
         self.secim_tur.setWordWrap(True)
@@ -1551,9 +1702,53 @@ so it walks every page on the stack."""
         self.secim_onizle.setProperty("birincil", True)
         self.secim_onizle.clicked.connect(lambda: self._sec(self._aktif_gosterim().currentIndex()))
         al.addWidget(self.secim_onizle)
+        secim_eylem = QHBoxLayout()
+        secim_eylem.setSpacing(8)
         self.secim_kopyala = QPushButton(t("Yol kopyala"))
         self.secim_kopyala.clicked.connect(self._copy_result_path)
-        al.addWidget(self.secim_kopyala)
+        self.secim_klasor = QPushButton(t("Klasörü aç"))
+        self.secim_klasor.clicked.connect(self._open_result_folder)
+        secim_eylem.addWidget(self.secim_kopyala)
+        secim_eylem.addWidget(self.secim_klasor)
+        al.addLayout(secim_eylem)
+        self.secim_benzer = QPushButton(t("Benzer belgeler"))
+        self.secim_benzer.setProperty("kucuk", True)
+        self.secim_benzer.setEnabled(False)
+        self.secim_benzer.clicked.connect(self._benzer_belgeler_bul)
+        al.addWidget(self.secim_benzer)
+        al.addSpacing(4)
+        al.addWidget(bolme())
+        al.addSpacing(2)
+        al.addWidget(bolum(t("Etiket")))
+        self.etiket_yaz = QLineEdit()
+        self.etiket_yaz.setPlaceholderText(t("Seçili sonuca etiket"))
+        al.addWidget(self.etiket_yaz)
+        etiket_satir = QHBoxLayout()
+        etiket_satir.setSpacing(8)
+        self.etiket_ekle_btn = QPushButton(t("Etiketle"))
+        self.etiket_ekle_btn.setProperty("kucuk", True)
+        self.etiket_ekle_btn.clicked.connect(self._etiket_ekle)
+        etiket_satir.addWidget(self.etiket_ekle_btn)
+        self.etiket_sil_btn = QPushButton(t("Etiketi kaldır"))
+        self.etiket_sil_btn.setProperty("kucuk", True)
+        self.etiket_sil_btn.clicked.connect(self._etiket_sil)
+        etiket_satir.addWidget(self.etiket_sil_btn)
+        etiket_satir.addStretch(1)
+        al.addLayout(etiket_satir)
+        al.addSpacing(4)
+        al.addWidget(bolme())
+        al.addSpacing(2)
+        al.addWidget(bolum(t("Belge notu")))
+        self.not_yaz = QLineEdit()
+        self.not_yaz.setPlaceholderText(t("Bu belge için kısa not…"))
+        self.not_kaydet_btn = QPushButton(t("Notu kaydet"))
+        self.not_kaydet_btn.setProperty("kucuk", True)
+        self.not_kaydet_btn.clicked.connect(self._not_kaydet)
+        not_satir = QHBoxLayout()
+        not_satir.setSpacing(6)
+        not_satir.addWidget(self.not_yaz, 1)
+        not_satir.addWidget(self.not_kaydet_btn)
+        al.addLayout(not_satir)
         al.addStretch(1)
         ayrinti_kaydir = QScrollArea()
         ayrinti_kaydir.setWidgetResizable(True)
@@ -1561,10 +1756,9 @@ so it walks every page on the stack."""
         ayrinti_kaydir.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         ayrinti_kaydir.setWidget(ayrinti)
         islik.addWidget(ayrinti_kaydir)
-        islik.setStretchFactor(0, 0)
-        islik.setStretchFactor(1, 1)
-        islik.setStretchFactor(2, 0)
-        islik.setSizes([210, 420, 230])
+        islik.setStretchFactor(0, 3)
+        islik.setStretchFactor(1, 2)
+        islik.setSizes([580, 340])
         self.arama_islik = islik
         yuzey_layout.addWidget(islik)
         k.addWidget(yuzey, 1)
@@ -1578,26 +1772,62 @@ so it walks every page on the stack."""
     def _secim_guncelle(self, _idx=None):
         secili = self._secili_dosya()
         if secili is None or self.con is None:
+            self.secim_gorsel.setMinimumHeight(96)
+            self.secim_gorsel.setMaximumHeight(120)
             self.secim_ad.setText(t("Henüz seçim yok"))
             self.secim_yol.clear()
             self.secim_tur.clear()
             self.secim_etiket.clear()
             self.secim_onizle.setEnabled(False)
             self.secim_kopyala.setEnabled(False)
+            if hasattr(self, "secim_klasor"):
+                self.secim_klasor.setEnabled(False)
+            if hasattr(self, "secim_benzer"):
+                self.secim_benzer.setEnabled(False)
+            if hasattr(self, "secim_pasaj_kart"):
+                self.secim_pasaj.clear()
+                self.secim_pasaj_kart.hide()
+            if hasattr(self, "not_yaz"):
+                self.not_yaz.clear()
+                self.not_yaz.setEnabled(False)
+                self.not_kaydet_btn.setEnabled(False)
             self._buyuk_gorsel_yukle(None)
             return
+        self.secim_gorsel.setMinimumHeight(140)
+        self.secim_gorsel.setMaximumHeight(200)
         try:
             etiketler = rank.file_tags(self.con, secili["file_id"])
         except Exception:
             etiketler = []
         self.secim_ad.setText(secili.get("name", ""))
         self.secim_yol.setText(secili.get("path", ""))
+        if hasattr(self, "secim_pasaj_kart"):
+            ham_pasaj = str(secili.get("snippet") or "")
+            temiz_pasaj = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", ham_pasaj)).strip()
+            if temiz_pasaj:
+                if len(temiz_pasaj) > 260:
+                    temiz_pasaj = temiz_pasaj[:257].rstrip() + "…"
+                self.secim_pasaj.setText(temiz_pasaj)
+                self.secim_pasaj_kart.show()
+            else:
+                self.secim_pasaj.clear()
+                self.secim_pasaj_kart.hide()
         tur = secili.get("ext", "").lstrip(".").upper()
         konum = self._sonuc_konumu(secili)
         self.secim_tur.setText(t("Tür: {tur}", tur=tur) + (f" • {konum}" if konum else ""))
-        self.secim_etiket.setText("Etiket: " + ", ".join(etiketler) if etiketler else "Etiket yok")
+        self.secim_etiket.setText(
+            t("Etiket: {etiketler}", etiketler=", ".join(etiketler)) if etiketler else t("Etiket yok"))
         self.secim_onizle.setEnabled(True)
         self.secim_kopyala.setEnabled(True)
+        if hasattr(self, "secim_klasor"):
+            self.secim_klasor.setEnabled(True)
+        if hasattr(self, "secim_benzer"):
+            self.secim_benzer.setEnabled(bool(secili.get("file_id")))
+        if hasattr(self, "not_yaz"):
+            fid = secili.get("file_id")
+            self.not_yaz.setEnabled(bool(fid))
+            self.not_kaydet_btn.setEnabled(bool(fid))
+            self.not_yaz.setText(rank.get_note(self.con, fid) if fid else "")
         self._buyuk_gorsel_yukle(secili.get("path"))
 
     # -- multi-select and bulk actions --
@@ -2253,6 +2483,46 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             pass
         self._thumblari_baslat()
 
+    def _benzer_belgeler_bul(self):
+        secili = self._secili_dosya()
+        if secili is None or self.con is None or not secili.get("file_id"):
+            return
+        fid = int(secili["file_id"])
+        ad = secili.get("name", "")
+        self.search_progress.show()
+        self.oneri.setText(t("Benzer belgeler aranıyor…"))
+
+        def ready(rows):
+            self.search_progress.hide()
+            self._sonuc_devami = False
+            self._sonuc_gizlenen = 0
+            self.search_more.hide()
+            self.search_previous.hide()
+            self.zayif_btn.hide()
+            self.sonuclar = rows
+            self.sonuc_model.clear()
+            adet = len(rows)
+            self.sonuc_sayi.setText(t("{count} sonuç", count=adet) if adet else "")
+            self.sonuc_sayi.setVisible(bool(adet))
+            self._sonuc_gorunumu(bool(adet))
+            if not rows:
+                self.search_empty.title.setText(t("Benzer belge bulunamadı"))
+                self.search_empty.text.setText(t("Bu belge için benzer içerikli başka vektör kaydı yok."))
+                self.oneri.setText(t("Benzer içerikli başka belge bulunamadı."))
+                self._secim_guncelle()
+                return
+            self._satirlari_yaz()
+            self.sonuc_liste.setCurrentIndex(self.sonuc_model.index(0, 0))
+            self._secim_guncelle_bulk()
+            self.oneri.setText(t("{ad} belgesine benzer {adet} belge bulundu.", ad=ad, adet=adet))
+            self._thumblari_baslat()
+
+        def failed(message):
+            self.search_progress.hide()
+            self.oneri.setText(t("İşlem tamamlanamadı: ") + message)
+
+        archive_ui.job(self, "similar", lambda con: rank.similar_documents(con, fid), ready, failed=failed)
+
     def _aktif_gosterim(self):
         """The active result view (grid or row list)."""
         return (self.sonuc_izgara if getattr(self, "_gorunum", "satir") == "izgara"
@@ -2263,6 +2533,16 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         if not idx.isValid() or idx.row() >= len(self.sonuclar):
             return None
         return self.sonuclar[idx.row()]
+
+    def _not_kaydet(self):
+        r = self._secili_dosya()
+        if r is None or self.con is None or not r.get("file_id"):
+            return
+        try:
+            rank.set_note(self.con, r["file_id"], self.not_yaz.text())
+            self._toast_goster(t("Not kaydedildi."))
+        except Exception:
+            self.durum.showMessage(t("Not kaydedilemedi."), 5000)
 
     def _etiket_ekle(self):
         r = self._secili_dosya()
@@ -2475,6 +2755,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         kaydir = QScrollArea()
         kaydir.setWidgetResizable(True)
         kaydir.setFrameShape(QScrollArea.NoFrame)
+        kaydir.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         ic = QWidget()
         form = QVBoxLayout(ic)
         form.setContentsMargins(0, 0, 0, 0)
@@ -2496,15 +2777,31 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         form.addWidget(bolum(t("Dışlananlar")))
         form.addWidget(label(t("Hariç kuralı eklemek için klasör yolunu yazıp Dışla'ya basın:"), "ikincil"))
         hsatir = QHBoxLayout()
-        hsatir.setSpacing(8)
+        hsatir.setSpacing(6)
         self.haric_kutu = QLineEdit()
+        self.haric_kutu.setMinimumWidth(0)
+        self.haric_kutu.setPlaceholderText(t("Hariç tutulacak klasör yolu"))
+        self.haric_sec_btn = QPushButton(t("Seç…"))
+        self.haric_sec_btn.setProperty("kucuk", True)
+        self.haric_sec_btn.clicked.connect(self._haric_klasor_sec)
         disla = QPushButton(t("Dışla"))
         disla.setProperty("kucuk", True)
         disla.clicked.connect(self._haric_ekle)
         self.haric_uygula = disla
         hsatir.addWidget(self.haric_kutu, 1)
+        hsatir.addWidget(self.haric_sec_btn)
         hsatir.addWidget(disla)
         form.addLayout(hsatir)
+        self.haric_liste = QListWidget()
+        self.haric_liste.setObjectName("cardList")
+        self.haric_liste.setMaximumHeight(110)
+        self.haric_liste.setAccessibleName(t("Dışlama kuralları"))
+        form.addWidget(self.haric_liste)
+        self.haric_sil_btn = QPushButton(t("Kuralı kaldır"))
+        self.haric_sil_btn.setProperty("kucuk", True)
+        self.haric_sil_btn.setEnabled(False)
+        self.haric_sil_btn.clicked.connect(self._haric_kaldir)
+        form.addWidget(self.haric_sil_btn, 0, Qt.AlignLeft)
         form.addStretch(1)
         kaldir = QPushButton(t("Kaldır"))
         kaldir.setProperty("tehlike", True)
@@ -2512,20 +2809,26 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.source_remove = kaldir
         form.addWidget(kaldir)
         details = ayrinti
-        details.setMinimumWidth(0)
+        details.setMinimumWidth(280)
         self.source_split.addWidget(details)
         self.source_split.setChildrenCollapsible(False)
         self.source_split.setStretchFactor(0, 1)
         self.source_split.setStretchFactor(1, 0)
-        self.source_split.setSizes([520, 300])
+        self.source_split.setSizes([520, 340])
         yuzey_layout.addWidget(self.source_split)
         k.addWidget(yuzey, 1)
         self.kok_liste.selectionModel().currentChanged.connect(self._source_selected)
         self.haric_bilgi = QLabel("")
         self.haric_bilgi.hide()
         k.addWidget(self.haric_bilgi)
+        self.sources_page = w
+        w.setAcceptDrops(True)
+        w.installEventFilter(self)
+        self.kok_liste.setAcceptDrops(True)
+        self.kok_liste.installEventFilter(self)
         self.yigin.addWidget(w)
         self._kok_tazele()
+        self._haric_tazele()
 
     def _kok_tazele(self):
         selected = self.kok_liste.currentIndex().data(Qt.UserRole + 1)
@@ -2536,7 +2839,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             ).fetchall()
         except Exception:
             rows = []
-        for yol, kural, akt in rows:
+        for yol, _kural, akt in rows:
             item = QStandardItem(f"{os.path.basename(yol.rstrip('/\\')) or yol}\n{t('Aramaya açık') if akt else t('Arama kapalı')}")
             item.setEditable(False)
             item.setData(yol)
@@ -2592,6 +2895,31 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         except RuntimeError:
             # Scheduled call while the window closes: the object may be gone.
             pass
+
+    def _kok_klasorler_ekle(self, yollar):
+        eklenen = 0
+        for yol in yollar:
+            if not yol or not os.path.isdir(yol):
+                continue
+            try:
+                cur = self.con.execute(
+                    "INSERT INTO roots(display_path, canonical_path) VALUES (?, ?)"
+                    " ON CONFLICT(canonical_path) DO NOTHING",
+                    (yol, os.path.normpath(yol).lower()))
+                if cur.rowcount:
+                    eklenen += 1
+            except Exception:
+                continue
+        if eklenen:
+            try:
+                self.con.commit()
+            except Exception:
+                pass
+            self._kok_tazele()
+            self._durum_yaz()
+            self._izleme_baslat()
+            self._toast_goster(t("{adet} kaynak klasör eklendi.", adet=eklenen))
+        return eklenen
 
     def _kok_ekle(self):
         yol = QFileDialog.getExistingDirectory(self, t("Kaynak klasör seç"))
@@ -2701,6 +3029,43 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.centralWidget().setEnabled(False)
         self._haric_thread.start()
 
+    def _haric_klasor_sec(self):
+        klasor = QFileDialog.getExistingDirectory(self, t("Dışlanacak klasörü seçin"))
+        if klasor:
+            self.haric_kutu.setText(klasor)
+
+    def _haric_tazele(self):
+        if not hasattr(self, "haric_liste") or self.con is None:
+            return
+        self.haric_liste.clear()
+        try:
+            kurallar = exclusions.list_rules(self.con)
+        except Exception:
+            kurallar = []
+        for kural in kurallar:
+            item = QListWidgetItem(kural)
+            item.setData(Qt.UserRole, kural)
+            item.setToolTip(kural)
+            self.haric_liste.addItem(item)
+        if kurallar:
+            self.haric_liste.setCurrentRow(0)
+        self.haric_sil_btn.setEnabled(bool(kurallar))
+
+    def _haric_kaldir(self):
+        if self.con is None or not hasattr(self, "haric_liste"):
+            return
+        item = self.haric_liste.currentItem()
+        if item is None:
+            return
+        kural = item.data(Qt.UserRole) or item.text()
+        try:
+            exclusions.remove(self.con, kural)
+        except Exception:
+            self.durum.showMessage(t("Dışlama kuralı kaldırılamadı."), 6000)
+            return
+        self._haric_tazele()
+        self._toast_goster(t("Dışlama kuralı kaldırıldı."))
+
     def _haric_bitti(self, rule, count):
         if self._locked:
             return
@@ -2709,6 +3074,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.sonuc_model.clear()
         self.onizleme.temizle()
         self._list_cache.clear()
+        self._haric_tazele()
         self.durum.showMessage(t("Hariç kuralı kaydedildi; {count} dosyanın içeriği temizlendi.", count=count), 8000)
 
     def _haric_hata(self, error_type):
@@ -2781,7 +3147,30 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.details_open.clicked.connect(self._scan_show)
         islem.addWidget(self.details_open)
         k.addLayout(islem)
-        k.addSpacing(14)
+        k.addSpacing(12)
+        self.saglik_kart = QFrame()
+        self.saglik_kart.setObjectName("subCard")
+        saglik_l = QHBoxLayout(self.saglik_kart)
+        saglik_l.setContentsMargins(12, 8, 12, 8)
+        saglik_l.setSpacing(8)
+        saglik_l.addWidget(label(t("Arşiv sağlığı"), "eyebrow"))
+        self._saglik_btnleri = {}
+        for durum_kod, etiket in (
+            ("ok", t("Aranabilir")),
+            ("pending", t("Bekliyor")),
+            ("partial", t("Kısmi")),
+            ("missing", t("Erişilemiyor")),
+        ):
+            btn = QPushButton(f"{etiket}: 0")
+            btn.setProperty("kucuk", True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _c=False, s=durum_kod: self._taranmis_filtre_ac(s))
+            self._saglik_btnleri[durum_kod] = (btn, etiket)
+            saglik_l.addWidget(btn)
+        saglik_l.addStretch(1)
+        k.addWidget(self.saglik_kart)
+        self._saglik_tazele()
+        k.addSpacing(12)
 
         self.scan_dialog = QDialog(self)
         self.scan_dialog.setWindowTitle(t("DeepFind • Tarama ayrıntıları"))
@@ -2799,7 +3188,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         popup.addWidget(self.popup_scope)
         self.tarama_bar = ilerleme_cubugu()
         self.tarama_bar.setTextVisible(True)
-        self.tarama_bar.setFormat('Belge tamamlanma: %p%')
+        self.tarama_bar.setFormat(t('Belge tamamlanma: %p%'))
         self.tarama_bar.setRange(0, 0)
         self.tarama_bar.hide()
         popup.addWidget(self.tarama_bar)
@@ -2888,26 +3277,56 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         k.addSpacing(8)
         k.addWidget(self.tur_ozet)
         k.addSpacing(8)
-        self.tur_kutu = QFrame()
-        self.tur_kutu.setObjectName("subCard")
+        self.tur_kutu = QWidget()
         tur_izgara = QGridLayout(self.tur_kutu)
-        tur_izgara.setContentsMargins(16, 12, 16, 12)
-        tur_izgara.setSpacing(8)
+        tur_izgara.setContentsMargins(0, 0, 0, 0)
+        tur_izgara.setSpacing(10)
         from . import scan as scan_mod
         self.tur_kutular = {}
-        for i, uzanti in enumerate(scan_mod.TUM_TURLER):
-            # Gosterge/metin cakismasin diye kutu metinsiz, etiket ayri (Ayarlar deseni).
-            hucre = QWidget()
-            satir = QHBoxLayout(hucre)
-            satir.setContentsMargins(0, 0, 0, 0)
-            satir.setSpacing(8)
-            kutu = QCheckBox()
-            kutu.setAccessibleName(t("Dosya türü {tur}", tur=uzanti))
-            kutu.toggled.connect(self._tur_kaydet)
-            self.tur_kutular[uzanti] = kutu
-            satir.addWidget(kutu)
-            satir.addWidget(label(uzanti, "ikincil"), 1)
-            tur_izgara.addWidget(hucre, i // 3, i % 3)
+        self._tur_grup_sayaclari = []
+        gruplar = [
+            (t("Belgeler"), (".pdf", ".doc", ".docx", ".epub", ".md", ".txt", ".pptx")),
+            (t("Tablo ve veri"), (".xls", ".xlsx", ".csv", ".tsv", ".log")),
+            (t("Görseller (OCR)"), (".png", ".jpg", ".jpeg", ".tif", ".tiff")),
+            (t("E-posta ve arşiv"), (".eml", ".zip")),
+        ]
+        kapsanan = {u for _ad, liste in gruplar for u in liste}
+        kalan = tuple(u for u in scan_mod.TUM_TURLER if u not in kapsanan)
+        if kalan:
+            gruplar.append((t("Diğer"), kalan))
+        for idx, (grup_ad, uzantilar) in enumerate(gruplar):
+            grup_uz = [u for u in uzantilar if u in scan_mod.TUM_TURLER]
+            if not grup_uz:
+                continue
+            kart = QFrame()
+            kart.setObjectName("subCard")
+            kl = QVBoxLayout(kart)
+            kl.setContentsMargins(14, 11, 14, 12)
+            kl.setSpacing(8)
+            g_ust = QHBoxLayout()
+            g_ust.setContentsMargins(0, 0, 0, 0)
+            g_ust.addWidget(label(grup_ad, "subheading"))
+            g_ust.addStretch(1)
+            sayac_lbl = label(f"{len(grup_uz)}/{len(grup_uz)}", "ikincil")
+            g_ust.addWidget(sayac_lbl)
+            self._tur_grup_sayaclari.append((sayac_lbl, grup_uz))
+            kl.addLayout(g_ust)
+            cip_izgara = QGridLayout()
+            cip_izgara.setContentsMargins(0, 0, 0, 0)
+            cip_izgara.setSpacing(6)
+            sutun_sayisi = 4
+            for j, uzanti in enumerate(grup_uz):
+                btn = QPushButton(uzanti)
+                btn.setCheckable(True)
+                btn.setProperty("typeChip", True)
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.setAccessibleName(t("Dosya türü {tur}", tur=uzanti))
+                btn.toggled.connect(self._tur_kaydet)
+                self.tur_kutular[uzanti] = btn
+                cip_izgara.addWidget(btn, j // sutun_sayisi, j % sutun_sayisi)
+            kl.addLayout(cip_izgara)
+            kl.addStretch(1)
+            tur_izgara.addWidget(kart, idx // 2, idx % 2)
         k.addWidget(self.tur_kutu)
         self._turleri_tazele()
 
@@ -2981,6 +3400,12 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
                                     secili=len(aktif), toplam=len(scan_mod.TUM_TURLER)))
         except Exception:
             pass
+        for sayac_lbl, grup_uz in getattr(self, "_tur_grup_sayaclari", ()):
+            try:
+                sec = sum(1 for u in grup_uz if u in aktif)
+                sayac_lbl.setText(f"{sec}/{len(grup_uz)}")
+            except Exception:
+                pass
 
     def _tur_kaydet(self):
         from . import scan as scan_mod
@@ -3206,7 +3631,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
                 text = 'Envanter eksik • bilinen belgeler: ' + text
                 self.tarama_bar.setFormat('Bilinen belgeler: %p%')
             else:
-                self.tarama_bar.setFormat('Belge tamamlanma: %p%')
+                self.tarama_bar.setFormat(t('Belge tamamlanma: %p%'))
             self.scan_progress_detail.setText(text)
             if getattr(self,'_scan_status','') == 'running':
                 self.tarama_bilgi.setText(f'%{percentage} • {text}')
@@ -3304,6 +3729,14 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             migrate.set_setting(self.con, "son_slot", dt.datetime.now().isoformat(timespec="seconds"))
         self._durum_yaz()
         self._scan_history_refresh()
+        self._saglik_tazele()
+        try:
+            dist = scan_summary.extension_breakdown(self.con, limit=5)
+            if dist:
+                ozet = t("Tür dağılımı: {ozet}", ozet=scan_summary.format_extension_breakdown(dist))
+                self.scan_log.appendPlainText(ozet)
+        except Exception:
+            pass
         self._izleme_bosalt()
 
     def _tara_hata(self, msg):
@@ -3335,7 +3768,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             self.scan_history_panel.setCurrentIndex(0 if rows else 1)
         names = {"complete": t("Tamamlandı"), "partial": t("Kısmi"), "cancelled": t("İptal edildi"),
                  "interrupted": t("Kesintiye uğradı"), "error": t("Hata")}
-        for run_id, stamp, root, result, found, done, pending, failed, ocr_done, ocr_failed in rows:
+        for run_id, stamp, root, result, found, done, pending, failed, _ocr_done, ocr_failed in rows:
             when = dt.datetime.fromtimestamp(stamp).strftime("%d.%m.%Y %H:%M")
             item = QListWidgetItem(
                 f"{when}\n{os.path.basename(root) or root}  •  {names.get(result, t('Sürüyor'))}"
@@ -3664,8 +4097,9 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.update_bar.setVisible(False)
         k.addWidget(ayar_satiri(
             t("Sürüm"), t("Yeni sürüm çıktığında buradan indirilir; kurulum kendiliğinden tamamlanır."),
-            self._denetim_satiri(self.update_durum, self.update_denetle_btn,
+            self._denetim_satiri(self.update_denetle_btn,
                                  self.update_indir_btn, self.update_iptal_btn)))
+        k.addWidget(self.update_durum)
         k.addWidget(self.update_bar)
 
     def _yedek_dizin(self):
@@ -3764,20 +4198,50 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
     def _ekran_ayarlar(self):
         w = QWidget()
         outer = QVBoxLayout(w)
-        outer.setContentsMargins(22, 18, 22, 20)
-        outer.setSpacing(6)
-        ic = QWidget()
-        ic.setObjectName("ayarGovde")
-        ic.setAttribute(Qt.WA_StyledBackground, True)
-        k = QVBoxLayout(ic)
-        k.setContentsMargins(0, 0, 8, 0)
-        k.setSpacing(0)
+        outer.setContentsMargins(22, 18, 22, 16)
+        outer.setSpacing(12)
 
         def baslik(text):
             return label(text, "sectionTitle")
 
+        def kategori_sayfasi(ad):
+            sayfa_kutu = QWidget()
+            sl = QVBoxLayout(sayfa_kutu)
+            sl.setContentsMargins(0, 0, 4, 0)
+            sl.setSpacing(10)
+            kart = QFrame()
+            kart.setObjectName("card")
+            kl = QVBoxLayout(kart)
+            kl.setContentsMargins(20, 14, 20, 16)
+            kl.setSpacing(4)
+            kl.addWidget(label(ad, "subheading"))
+            kl.addWidget(bolme())
+            sl.addWidget(kart)
+            sl.addStretch(1)
+            kaydir = QScrollArea()
+            kaydir.setWidgetResizable(True)
+            kaydir.setFrameShape(QScrollArea.NoFrame)
+            kaydir.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            kaydir.setWidget(sayfa_kutu)
+            self.ayar_yigin.addWidget(kaydir)
+            self.ayar_nav.addItem(ad)
+            return kl
+
         from . import ocr_setup
-        k.addWidget(baslik(t("Görünüm ve dil")))
+        govde = QHBoxLayout()
+        govde.setContentsMargins(0, 0, 0, 0)
+        govde.setSpacing(16)
+        self.ayar_nav = QListWidget()
+        self.ayar_nav.setObjectName("settingsNav")
+        self.ayar_nav.setFixedWidth(195)
+        self.ayar_nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.ayar_yigin = QStackedWidget()
+        govde.addWidget(self.ayar_nav, 0)
+        govde.addWidget(self.ayar_yigin, 1)
+        outer.addLayout(govde, 1)
+
+        # Kategori 0: Görünüm ve dil
+        k_genel = kategori_sayfasi(t("Görünüm ve dil"))
         self.dil_secici = QComboBox()
         for kod, ad, _qt, _yerel in theme.LANGUAGES:
             self.dil_secici.addItem(ad, kod)
@@ -3795,49 +4259,18 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.dil_secici.currentIndexChanged.connect(self._dil_kaydet)
         self.dil_notu = label(t("Dil değişikliği bir sonraki açılışta geçerli olur."), "ikincil")
         self.dil_notu.setWordWrap(True)
-        self.dil_notu.setAlignment(Qt.AlignRight)
-        _dil_satir = QWidget()
-        _dil_kutu = QVBoxLayout(_dil_satir)
-        _dil_kutu.setContentsMargins(0, 0, 0, 0)
-        _dil_kutu.setSpacing(4)
-        _dil_kutu.addWidget(self.dil_secici, 0, Qt.AlignRight)
-        _dil_kutu.addWidget(self.dil_notu)
-        k.addWidget(ayar_satiri(t("Arayüz dili"), t("Menüler, düğmeler ve iletiler bu dilde gösterilir."), _dil_satir))
+        k_genel.addWidget(ayar_satiri(t("Arayüz dili"), t("Menüler, düğmeler ve iletiler bu dilde gösterilir."), self.dil_secici))
+        k_genel.addWidget(self.dil_notu)
         self.ayar_tema_sec = QComboBox()
         for caption, value in [(t("Sistem teması"), "sistem"), (t("Açık tema"), "acik"), (t("Koyu tema"), "koyu")]:
             self.ayar_tema_sec.addItem(caption, value)
         self.ayar_tema_sec.setCurrentIndex(max(0, self.ayar_tema_sec.findData(migrate.get_setting(self.con, "tema", "sistem"))))
         self.ayar_tema_sec.setAccessibleName(t("Tema"))
         self.ayar_tema_sec.currentIndexChanged.connect(lambda _: self._tema_degistir(self.ayar_tema_sec.currentData()))
-        k.addWidget(ayar_satiri(t("Tema"), t("Pencerenin açık, koyu veya sistem görünümü. Üst çubuktaki seçimle aynıdır."), self.ayar_tema_sec))
-        self.motor_secici = QComboBox()
-        from . import engine as _engine
-        _kurulu = {row["key"]: row for row in _engine.motor_secenekleri()}
-        for _anahtar, _baslik, _aciklama in self._motor_secenekleri():
-            _row = _kurulu.get(_anahtar, {})
-            _metin = _baslik if _row.get("installed") else _baslik + " — " + t("kurulu değil")
-            self.motor_secici.addItem(_metin, _anahtar)
-        _kayitli_motor = migrate.get_setting(self.con, "embedding_backend", "auto")
-        self.motor_secici.setCurrentIndex(max(0, self.motor_secici.findData(_kayitli_motor)))
-        self.motor_secici.setAccessibleName(t("Çalışma motoru"))
-        self.motor_notu = label(t("Seçim kaydedilir ve motor yeniden başlatılır."), "ikincil")
-        self.motor_notu.setWordWrap(True)
-        self.motor_notu.setAlignment(Qt.AlignRight)
-        _motor_satir = QWidget()
-        _motor_kutu = QVBoxLayout(_motor_satir)
-        _motor_kutu.setContentsMargins(0, 0, 0, 0)
-        _motor_kutu.setSpacing(4)
-        _motor_kutu.addWidget(self.motor_secici, 0, Qt.AlignRight)
-        _motor_kutu.addWidget(self.motor_notu)
-        k.addWidget(ayar_satiri(t("Çalışma motoru"), t("Anlamsal aramanın hangi birimde çalışacağı."), _motor_satir))
-        self.motor_secici.currentIndexChanged.connect(self._motor_degistir)
-        k.addWidget(baslik(t("Çalışma")))
-        hazir = ocr_setup.ready()[0]
-        self.ocr_status = label(t("Hazır") if hazir else t("Eksik"), "basari" if hazir else "hata")
-        ocr_repair = QPushButton(t("Doğrula / onar"))
-        ocr_repair.setProperty("kucuk", True)
-        ocr_repair.clicked.connect(self._ocr_repair)
-        k.addWidget(ayar_satiri(t("OCR bileşenleri"), t("Türkçe metin tanıma durumu"), self._denetim_satiri(self.ocr_status, ocr_repair)))
+        k_genel.addWidget(ayar_satiri(t("Tema"), t("Pencerenin açık, koyu veya sistem görünümü. Sol menüdeki seçimle aynıdır."), self.ayar_tema_sec))
+
+        # Kategori 1: Tarama ve izleme
+        k_tarama = kategori_sayfasi(t("Tarama ve izleme"))
         self.scan_time_edit = QTimeEdit()
         self.scan_time_edit.setDisplayFormat("HH:mm")
         self.scan_time_edit.setAccessibleName(t("Günlük tarama saati"))
@@ -3849,33 +4282,33 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.planli_tarama = QCheckBox()
         self.planli_tarama.setChecked(migrate.get_setting(self.con, "planli_tarama", "0") == "1")
         self.planli_tarama.setAccessibleName(t("Saatli taramayı etkinleştir"))
-        k.addWidget(ayar_satiri(
+        k_tarama.addWidget(ayar_satiri(
             t("Saatli taramayı etkinleştir"),
             t("Yalnız uygulama bu saatte açıksa çalışır; kaçırılan taramalar sonradan başlatılmaz."),
             self.planli_tarama))
-        k.addWidget(ayar_satiri(t("Günlük tarama saati"), t("Saatli tarama etkinken geçerlidir; seçtiğiniz saatte çalışır."), self.scan_time_edit))
+        k_tarama.addWidget(ayar_satiri(t("Günlük tarama saati"), t("Saatli tarama etkinken geçerlidir; seçtiğiniz saatte çalışır."), self.scan_time_edit))
         self.otostart = QCheckBox()
         if paths.is_portable():
             startup_command = None
             self.otostart.setChecked(False)
             self.otostart.setEnabled(False)
-            k.addWidget(ayar_satiri(
+            k_tarama.addWidget(ayar_satiri(
                 t("Windows açılışında başlat"),
                 t("Taşınabilir (portable) sürümde otomatik başlatma kapalıdır."),
                 self.otostart))
         else:
             startup_command = sched.autostart_get(identity.APP_IDENTITY)
             self.otostart.setChecked(startup_command is not None)
-            k.addWidget(ayar_satiri(
+            k_tarama.addWidget(ayar_satiri(
                 t("Windows açılışında başlat"),
                 t("Oturum açıldığında DeepFind kendiliğinden başlar."),
                 self.otostart))
         self.canli_izleme = QCheckBox()
         self.canli_izleme.setChecked(migrate.get_setting(self.con, "canli_izleme", "1") == "1")
-        k.addWidget(ayar_satiri(t("Değişen klasörleri canlı izle"), t("Değişiklik olunca haber verir; kendiliğinden tarama başlatmaz."), self.canli_izleme))
+        k_tarama.addWidget(ayar_satiri(t("Değişen klasörleri canlı izle"), t("Değişiklik olunca haber verir; kendiliğinden tarama başlatmaz."), self.canli_izleme))
         self.tepsiye = QCheckBox()
         self.tepsiye.setChecked(migrate.get_setting(self.con, "tepsiye", "1") == "1")
-        k.addWidget(ayar_satiri(t("Kapatınca tepsiye küçült"), t("Program arka planda çalışmaya devam eder."), self.tepsiye))
+        k_tarama.addWidget(ayar_satiri(t("Kapatınca tepsiye küçült"), t("Program arka planda çalışmaya devam eder."), self.tepsiye))
         import sys
         self.startup_status = label(
             t("Açılış kaydı eski paket yolunu gösteriyor; Kaydet ile güncelleyin.")
@@ -3883,29 +4316,31 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             and os.path.normcase(sys.executable) not in os.path.normcase(startup_command)
             else "", "ikincil")
         self.startup_status.setVisible(bool(self.startup_status.text()))
-        k.addWidget(self.startup_status)
+        k_tarama.addWidget(self.startup_status)
 
-        k.addWidget(baslik(t("Tüketim")))
+        k_tarama.addWidget(baslik(t("Tüketim")))
         self.tuketim_klasoru = QLineEdit()
+        self.tuketim_klasoru.setMinimumWidth(240)
         self.tuketim_klasoru.setPlaceholderText(t("Boşsa kapalı"))
         self.tuketim_klasoru.setText(migrate.get_setting(self.con, "tuketim_klasoru", ""))
         self.tuketim_sec_btn = QPushButton(t("Seç"))
         self.tuketim_sec_btn.setProperty("kucuk", True)
         self.tuketim_sec_btn.clicked.connect(self._tuketim_sec)
-        k.addWidget(ayar_satiri(t("Gelen klasörü"), t("Yeni evrakın düştüğü izlenen klasör."), self._denetim_satiri(self.tuketim_klasoru, self.tuketim_sec_btn)))
+        k_tarama.addWidget(ayar_satiri(t("Gelen klasörü"), t("Yeni evrakın düştüğü izlenen klasör."), self._denetim_satiri(self.tuketim_klasoru, self.tuketim_sec_btn)))
         self.tuketim_hedefi = QLineEdit()
+        self.tuketim_hedefi.setMinimumWidth(240)
         self.tuketim_hedefi.setPlaceholderText(t("Taşınacak arşiv klasörü"))
         self.tuketim_hedefi.setText(migrate.get_setting(self.con, "tuketim_hedefi", ""))
         self.tuketim_hedef_sec_btn = QPushButton(t("Seç"))
         self.tuketim_hedef_sec_btn.setProperty("kucuk", True)
         self.tuketim_hedef_sec_btn.clicked.connect(self._tuketim_hedef_sec)
-        k.addWidget(ayar_satiri(t("Arşiv hedefi"), t("Evrakın taşınacağı arşiv klasörü."), self._denetim_satiri(self.tuketim_hedefi, self.tuketim_hedef_sec_btn)))
+        k_tarama.addWidget(ayar_satiri(t("Arşiv hedefi"), t("Evrakın taşınacağı arşiv klasörü."), self._denetim_satiri(self.tuketim_hedefi, self.tuketim_hedef_sec_btn)))
 
-        k.addWidget(baslik(t("Etiket kuralları")))
+        k_tarama.addWidget(baslik(t("Etiket kuralları")))
         self.kural_liste = QListWidget()
         self.kural_liste.setObjectName("cardList")
         self.kural_liste.setMaximumHeight(110)
-        k.addWidget(self.kural_liste)
+        k_tarama.addWidget(self.kural_liste)
         self.kural_etiket = QLineEdit()
         self.kural_etiket.setPlaceholderText("etiket")
         self.kural_etiket.setFixedWidth(110)
@@ -3928,36 +4363,59 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         ks.addWidget(self.kural_kip)
         ks.addWidget(self.kural_ekle_btn)
         ks.addWidget(self.kural_sil_btn)
-        k.addWidget(label(t("Kelime eşleşince etiket kendiliğinden eklenir."), "ikincil"))
-        k.addWidget(kural_satir)
-        k.addWidget(bolme())
+        k_tarama.addWidget(label(t("Kelime eşleşince etiket kendiliğinden eklenir."), "ikincil"))
+        k_tarama.addWidget(kural_satir)
 
-        k.addWidget(baslik(t("Kasa güvenliği")))
-        k.addWidget(ayar_satiri(t("Kasa"), t("Bu bilgisayardaki kasa şifresiz açılır; giriş, kilit ve kurtarma anahtarı yoktur."),
-                                label(t("Şifresiz kasa"), "ikincil")))
-        self._yedek_bolumu(k)
+        # Kategori 2: Motor ve OCR
+        k_motor = kategori_sayfasi(t("Motor ve OCR"))
+        self.motor_secici = QComboBox()
+        from . import engine as _engine
+        _kurulu = {row["key"]: row for row in _engine.motor_secenekleri()}
+        for _anahtar, _baslik, _aciklama in self._motor_secenekleri():
+            _row = _kurulu.get(_anahtar, {})
+            _metin = _baslik if _row.get("installed") else _baslik + " — " + t("kurulu değil")
+            self.motor_secici.addItem(_metin, _anahtar)
+        _kayitli_motor = migrate.get_setting(self.con, "embedding_backend", "auto")
+        self.motor_secici.setCurrentIndex(max(0, self.motor_secici.findData(_kayitli_motor)))
+        self.motor_secici.setAccessibleName(t("Çalışma motoru"))
+        self.motor_notu = label(t("Seçim kaydedilir ve motor yeniden başlatılır."), "ikincil")
+        self.motor_notu.setWordWrap(True)
+        k_motor.addWidget(ayar_satiri(t("Çalışma motoru"), t("Anlamsal aramanın hangi birimde çalışacağı."), self.motor_secici))
+        k_motor.addWidget(self.motor_notu)
+        self.motor_secici.currentIndexChanged.connect(self._motor_degistir)
+        hazir = ocr_setup.ready()[0]
+        self.ocr_status = label(t("Hazır") if hazir else t("Eksik"), "basari" if hazir else "hata")
+        ocr_repair = QPushButton(t("Doğrula / onar"))
+        ocr_repair.setProperty("kucuk", True)
+        ocr_repair.clicked.connect(self._ocr_repair)
+        k_motor.addWidget(ayar_satiri(t("OCR bileşenleri"), t("Türkçe metin tanıma durumu"), self._denetim_satiri(self.ocr_status, ocr_repair)))
         from .model_ui import install
-        install(self, k)
-        self._guncelleme_bolumu(k)
+        install(self, k_motor)
+
+        # Kategori 3: Kasa ve yedekleme
+        k_kasa = kategori_sayfasi(t("Kasa ve yedekleme"))
+        k_kasa.addWidget(ayar_satiri(t("Kasa"), t("Bu bilgisayardaki kasa şifresiz açılır; giriş, kilit ve kurtarma anahtarı yoktur."),
+                                     label(t("Şifresiz kasa"), "ikincil")))
+        self._yedek_bolumu(k_kasa)
+        self._guncelleme_bolumu(k_kasa)
+
+        self.ayar_nav.currentRowChanged.connect(self.ayar_yigin.setCurrentIndex)
+        self.ayar_nav.setCurrentRow(0)
+
+        # Alt sabit kayıt çubuğu (her kategoride görünür)
+        outer.addWidget(bolme())
         save_bar = QHBoxLayout()
-        save_bar.setContentsMargins(0, 12, 0, 4)
+        save_bar.setContentsMargins(0, 4, 0, 0)
+        mode_suffix = " (Portable)" if paths.is_portable() else ""
+        self.surum_bilgi = QLabel(f"DeepFind {__version__}{mode_suffix} · " + t("Yerel çalışır; kasa şifresizdir"))
+        self.surum_bilgi.setProperty("ikincil", True)
+        save_bar.addWidget(self.surum_bilgi)
         save_bar.addStretch(1)
         self.ayar_kaydet_btn = QPushButton(t("Kaydet"))
         self.ayar_kaydet_btn.setProperty("birincil", True)
         self.ayar_kaydet_btn.clicked.connect(self._ayar_kaydet)
         save_bar.addWidget(self.ayar_kaydet_btn)
-        k.addLayout(save_bar)
-        mode_suffix = " (Portable)" if paths.is_portable() else ""
-        self.surum_bilgi = QLabel(f"DeepFind {__version__}{mode_suffix} · " + t("Yerel çalışır; kasa şifresizdir"))
-        self.surum_bilgi.setProperty("ikincil", True)
-        k.addWidget(self.surum_bilgi)
-        k.addStretch(1)
-
-        kaydir = QScrollArea()
-        kaydir.setWidgetResizable(True)
-        kaydir.setFrameShape(QScrollArea.NoFrame)
-        kaydir.setWidget(ic)
-        outer.addWidget(kaydir, 1)
+        outer.addLayout(save_bar)
         self.settings_page = w
         self.yigin.addWidget(w)
         self._kural_tazele()
@@ -4087,6 +4545,23 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         return True
 
     # -- ekran/durum/tepsi/kilit --
+    def _saglik_tazele(self):
+        if self.con is None or not hasattr(self, "_saglik_btnleri"):
+            return
+        try:
+            sayilar = dict(self.con.execute(
+                "SELECT index_status, count(*) FROM files GROUP BY index_status").fetchall())
+        except Exception:
+            sayilar = {}
+        for durum_kod, (btn, etiket) in self._saglik_btnleri.items():
+            btn.setText(f"{etiket}: {sayilar.get(durum_kod, 0)}")
+
+    def _taranmis_filtre_ac(self, durum_kod):
+        self.nav.setCurrentRow(4)
+        idx = self.file_status.findData(durum_kod)
+        if idx >= 0:
+            self.file_status.setCurrentIndex(idx)
+
     def _ekran(self, i):
         started = time.perf_counter()
         if i < 0 or i >= self.yigin.count():
@@ -4104,6 +4579,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         if anahtar == 'tarama':
             try:
                 self._turleri_tazele()
+                self._saglik_tazele()
             except Exception:
                 pass
             if self.isci_thread is not None:
@@ -4114,6 +4590,7 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
             self._files_refresh(reset=True)
         elif anahtar == 'kaynaklar':
             self._kok_tazele()
+            self._haric_tazele()
         elif anahtar == 'ayarlar':
             self._yedek_tazele()
             from .model_ui import refresh_coverage
@@ -4167,8 +4644,8 @@ field dropped from the query (`yil:2024` deleted) is taken back."""
         self.tepsi.setToolTip(t("DeepFind • Yerel belge arşivi"))
         m = QMenu(self)
         self._tray_menu = m
-        for ad, fn in ((t("Aç"), self._bring_forward), (t("Şimdi tara"), self._tara_baslat),
-                       (t("Çıkış"), self._cikis)):
+        for ad, fn in ((t("Aç"), self._bring_forward), (t("Hızlı arama…"), self._hizli_arama_ac),
+                       (t("Şimdi tara"), self._tara_baslat), (t("Çıkış"), self._cikis)):
             a = QAction(ad, self)
             a.triggered.connect(fn)
             m.addAction(a)

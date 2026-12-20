@@ -294,9 +294,7 @@ def build(stem, cikti, aday, asama, asamalari, etkilesimli):
             (ROOT / "packaging" / "ver.iss").write_text(
                 f'#define AppVersion "{__version__}"\n', encoding="utf-8")
             setup_dir = cikti / "installer"
-            update_dir = cikti / "update-installer"
             setup_dir.mkdir(exist_ok=True)
-            update_dir.mkdir(exist_ok=True)
             setup_script = str(ROOT / "packaging/DeepFind.iss")
             source_arg = f"/DAdayKaynak={package}"
             subprocess.run([iscc, source_arg, "/O" + str(setup_dir), setup_script],
@@ -306,18 +304,8 @@ def build(stem, cikti, aday, asama, asamalari, etkilesimli):
             print(json.dumps({"setup": str(kurulum),
                               "sha256": sha256(kurulum)},
                              ensure_ascii=False))
-            subprocess.run([iscc, "/DUpdatePackage", source_arg, "/O" + str(update_dir), setup_script],
-                           cwd=str(ROOT / 'packaging'), check=True, timeout=600)
-            from deepfind.model_indir import MODEL_SHA256
-            incremental = cikti / (stem + '.deepfind')
-            with zipfile.ZipFile(incremental, 'w', zipfile.ZIP_DEFLATED) as archive:
-                archive.write(update_dir / (stem + '.exe'), stem + '.exe')
-                archive.writestr('manifest.json', json.dumps({'program':'DeepFind', 'version':__version__,
-                                                             'model_sha256':MODEL_SHA256},ensure_ascii=False))
-            print(json.dumps({'incremental':str(incremental), 'size':incremental.stat().st_size,
-                              'sha256':sha256(incremental)},ensure_ascii=False))
             if asama != "iscc":
-                finish_release((destination, kurulum, incremental), cikti)
+                finish_release((destination, kurulum), cikti)
 
 
 if __name__ == "__main__":

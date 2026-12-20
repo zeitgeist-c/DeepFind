@@ -30,6 +30,15 @@ def list_rules(con) -> list:
     return [r[0] for r in con.execute("SELECT rule FROM exclusions ORDER BY rule").fetchall()]
 
 
+def remove(con, rule: str, *, commit=True) -> int:
+    """Remove an exclusion rule from the database. Returns deleted row count."""
+    normalized = normalize_rule(rule)
+    cur = con.execute("DELETE FROM exclusions WHERE rule=?", (normalized,))
+    if commit:
+        con.commit()
+    return cur.rowcount
+
+
 def is_excluded(path: str, rules: list) -> bool:
     pl = os.path.normpath(path).lower()
     for r in rules:

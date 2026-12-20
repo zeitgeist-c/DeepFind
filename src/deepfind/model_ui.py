@@ -81,7 +81,9 @@ def refresh_coverage(window):
         return done,total
     def ready(value):
         done,total=value
-        window.model_coverage.setText(f'Anlamsal indeks: {done}/{total} bölüm. Eksikler sonraki taramada tamamlanır.')
+        window.model_coverage.setText(t(
+            'Anlamsal indeks: {done}/{total} bölüm. Eksikler sonraki taramada tamamlanır.',
+            done=done, total=total))
     archive_ui.job(window,'model_coverage',operation,ready)
 
 

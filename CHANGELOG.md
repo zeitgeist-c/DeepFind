@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+- Etap 1-4 UI and feature set: mockup-based redesign, exclusions, shortcuts, similar docs, passage card, duplicates and Recycle Bin, range/multi-filters, doc notes, preview highlight, quick search, context menus, 12-language parity.
+- Build system: updated `packaging/build.py` to remove `.deepfind` artifact generation.
+
 ## 0.11.0
 - Portable mode: `DeepFind-0.11.0-portable.zip` ships with `portable.flag`, storing the vault, settings (`settings.ini`), logs, thumbnails, and backups in `PortableData` next to the executable without writing to `%LOCALAPPDATA%` or the Windows Registry (autostart and Inno self-updater are disabled in portable mode).
 - Reliability & bug fixes: safe close/exit tracking for update and thumbnail `QThread`s, `UpdateError` handling in update handoff, full UI/cache/watcher refresh after backup restore, context-managed startup flag read, OCR worker subprocess cleanup and `EOFError` handling, `taskkill` error safety, WAL checkpoint and stale `-wal`/`-shm` removal before atomic restore/conversion, Windows case-insensitive missing-file checks, `InterruptedError` propagation and locked `Oturum.close()` in the embedding engine, dead thumbnail worker cleanup, and relative vault path/connection-close fixes in the CLI.
