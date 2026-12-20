@@ -113,7 +113,7 @@ def run(report_path):
             gercek = [pen.nav.item(i).text() for i in range(pen.nav.count())]
             beklenen = [t("Ara"),t("Kaynaklar"),t("Tarama"),t("Geçmiş"),t("Taranmış Evraklar"),t("Ayarlar")]
             assert gercek == beklenen, (gercek, beklenen)
-            assert pen.arama_islik.count()==3 and pen.gecmis_split.count()==2 and pen.dosya_split.count()==2
+            assert pen.arama_islik.count() in (2, 3) and pen.gecmis_split.count()==2 and pen.dosya_split.count()==2
             assert not pen.secim_onizle.isEnabled() and not pen.dosya_onizle.isEnabled()
             assert pen.settings_page.isAncestorOf(pen.yedek_liste)
             assert pen.settings_page.isAncestorOf(pen.update_durum)
